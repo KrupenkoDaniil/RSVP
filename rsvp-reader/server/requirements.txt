@@ -1,0 +1,8 @@
+Django>=5.2,<5.3
+djangorestframework>=3.16,<4
+django-allauth[headless]>=65.14,<66
+psycopg[binary]>=3.2,<4
+boto3>=1.40,<2
+dj-database-url>=3,<4
+python-dotenv>=1.1,<2
+gunicorn>=23,<26; sys_platform != "win32"

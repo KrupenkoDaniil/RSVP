@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101114">
+  <title>Stacked layout · RSVP Reader</title>
+  <link rel="stylesheet" href="reader.css">
+  <script src="playback.js" defer></script>
+  <script src="reader.js" defer></script>
+</head>
+<body data-entry="stacked" data-layout="stacked">
+  <div class="shell">
+    <header class="workspace-header">
+      <a class="brand" href="#reading-workspace"><span class="brand-mark" aria-hidden="true"></span>RSVP Reader</a>
+      <div class="layout-switch" aria-label="Reader layout" role="group">
+        <button type="button" data-layout-choice="stacked" aria-pressed="true"><span class="layout-icon stacked-icon" aria-hidden="true"></span>Stacked</button>
+        <button type="button" data-layout-choice="side" aria-pressed="false"><span class="layout-icon side-icon" aria-hidden="true"></span>Side by side</button>
+      </div>
+    </header>
+    <main id="reading-workspace" class="workspace">
+      <section id="playback-panel" class="playback-panel" aria-label="Playback"></section>
+      <section id="book-panel" class="book-panel" aria-label="Book content"></section>
+    </main>
+  </div>
+  <dialog id="workspace-dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="notice" class="notice" role="status" hidden></div>
+  <noscript>This reader prototype needs JavaScript for playback and book navigation.</noscript>
+</body>
+</html>
