@@ -59,9 +59,12 @@ def sample():
     epub(SAMPLE / "the-measure-of-light.epub", "The Measure of Light", "", "en", chapters)
 
 
-def pdf(path, *, tagged=False, outline=False, scan=False):
+def pdf(path, *, tagged=False, outline=False, scan=False, illustrated=False, diagrams=False):
     catalog = "<< /Type /Catalog /Pages 2 0 R"
-    page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 480] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >>"
+    page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 480] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >>"
+    if illustrated:
+        page += " /XObject << /Illustration 15 0 R >>"
+    page += " >>"
     if outline:
         catalog += " /Outlines 6 0 R"
     if tagged:
@@ -85,6 +88,24 @@ def pdf(path, *, tagged=False, outline=False, scan=False):
         stream = "/P <</MCID 2>> BDC\n" + line(330, 407, "Right column opens here.") + "EMC\n"
         stream += "/H1 <</MCID 0>> BDC\n" + line(55, 435, "Chapter 1", 20) + "EMC\n"
         stream += "/P <</MCID 1>> BDC\n" + line(55, 407, "Left column ends with harbor.") + "EMC\n"
+    elif illustrated:
+        pixels = "FF3500" * 4 + ">"
+        objects[15] = ("<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB "
+                       f"/BitsPerComponent 8 /Filter /ASCIIHexDecode /Length {len(pixels)} >>\nstream\n{pixels}\nendstream")
+        stream = line(55, 435, "Before the image.")
+        stream += "q 120 0 0 72 55 310 cm /Illustration Do Q\n"
+        stream += line(55, 270, "After the image.")
+    elif diagrams:
+        stream = "q 1 g 0 0 612 480 re f Q\n"
+        stream += line(55, 435, "Before the diagrams.")
+        stream += "/Figure BMC\n"
+        stream += "q 0 0.3 0.9 rg 60 336 32 38 re f 97 336 32 59 re f 55 328 m 138 328 l S Q\n"
+        stream += line(62, 310, "Diagram label.")
+        stream += "EMC\n"
+        stream += line(55, 275, "Between the diagrams.")
+        stream += "q 0.1 0.7 0.2 rg 60 142 25 42 re f 94 142 25 55 re f 55 136 m 133 136 l S Q\n"
+        stream += line(55, 85, "After the diagrams.")
+        stream += "q 55 57 m 500 57 l S Q\n"
     else:
         stream = line(55, 435, "This page contains selectable words.")
     objects[4] = f"<< /Length {len(stream)} >>\nstream\n{stream}endstream"
@@ -159,4 +180,6 @@ if __name__ == "__main__":
     pdf(TEST / "selectable-no-navigation.pdf")
     pdf(TEST / "image-only.pdf", scan=True, outline=True)
     pdf(TEST / "untagged-bookmark.pdf", outline=True)
+    pdf(TEST / "illustrated.pdf", outline=True, illustrated=True)
+    pdf(TEST / "diagrams.pdf", outline=True, diagrams=True)
     long_pdf(TEST / "long-scroll.pdf")

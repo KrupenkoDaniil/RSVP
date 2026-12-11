@@ -112,6 +112,76 @@ test("Russian text, keyboard steps and EPUB content isolation", async ({ page })
   await expect((await settings(page)).getByLabel("Selection type")).toHaveValue("paragraph");
 });
 
+test("PDF illustrations appear between text blocks and playback skips them", async ({ page }) => {
+  await importFile(page, fixture("illustrated.pdf"));
+  const readingPane = source(page);
+  const image = readingPane.getByRole("img", { name: "Illustration on page 1" });
+  await expect(image).toBeVisible();
+  const pixels = await image.evaluate(async (element: HTMLImageElement) => {
+    await element.decode();
+    const context = document.createElement("canvas").getContext("2d")!;
+    context.drawImage(element, 0, 0, 1, 1);
+    return Array.from(context.getImageData(0, 0, 1, 1).data);
+  });
+  expect(pixels).toEqual([255, 53, 0, 255]);
+  const before = readingPane.getByText("Before the image.", { exact: true });
+  const after = readingPane.getByText("After the image.", { exact: true });
+  expect((await before.boundingBox())!.y).toBeLessThan((await image.boundingBox())!.y);
+  expect((await image.boundingBox())!.y).toBeLessThan((await after.boundingBox())!.y);
+  await page.getByLabel("Pace").selectOption("240");
+  await before.click();
+  await image.click();
+  const preview = page.getByRole("dialog", { name: "Illustration on page 1" });
+  await expect(preview.getByRole("img")).toBeVisible();
+  await page.mouse.click(3, 3);
+  await expect(preview).toHaveCount(0);
+  await expect(beat(page)).toHaveAttribute("aria-label", "Before");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(beat(page)).toHaveAttribute("aria-label", "After");
+});
+
+test("PDF vector diagrams render inline, open in an accessible preview and stay out of playback", async ({ page }) => {
+  await importFile(page, fixture("diagrams.pdf"));
+  const readingPane = source(page);
+  const images = readingPane.getByRole("img", { name: "Diagram on page 1" });
+  await expect(images).toHaveCount(2);
+  const diagram = images.first();
+  const color = await diagram.evaluate(async (element: HTMLImageElement) => {
+    await element.decode();
+    const context = document.createElement("canvas").getContext("2d")!;
+    context.drawImage(element, 0, 0);
+    const x = Math.floor(element.naturalWidth * .18);
+    const y = Math.floor(element.naturalHeight * .56);
+    return Array.from(context.getImageData(x, y, 1, 1).data);
+  });
+  expect(color).toEqual([0, 76, 230, 255]);
+  const prose = readingPane.getByText("Before the diagrams.", { exact: true });
+  const middle = readingPane.getByText("Between the diagrams.", { exact: true });
+  expect((await prose.boundingBox())!.y).toBeLessThan((await diagram.boundingBox())!.y);
+  expect((await diagram.boundingBox())!.y).toBeLessThan((await middle.boundingBox())!.y);
+  expect((await middle.boundingBox())!.y).toBeLessThan((await images.last().boundingBox())!.y);
+
+  await page.getByLabel("Pace").selectOption("240");
+  await prose.click();
+  const opener = readingPane.getByRole("button", { name: "Preview diagram on page 1" }).first();
+  await opener.press("Space");
+  const preview = page.getByRole("dialog", { name: "Diagram on page 1" });
+  await expect(preview.getByRole("img")).toBeVisible();
+  await expect(preview.getByRole("button", { name: "Close dialog" })).toBeFocused();
+  const box = (await preview.boundingBox())!;
+  const viewport = page.viewportSize()!;
+  expect(Math.abs(box.x + box.width / 2 - viewport.width / 2)).toBeLessThan(2);
+  expect(Math.abs(box.y + box.height / 2 - viewport.height / 2)).toBeLessThan(2);
+  await page.keyboard.press("Escape");
+  await expect(preview).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  await expect(beat(page)).toHaveAttribute("aria-label", "Before");
+  for (const word of ["the", "diagrams.", "Between"]) {
+    await page.keyboard.press("ArrowRight");
+    await expect(beat(page)).toHaveAttribute("aria-label", word);
+  }
+});
+
 test("PDF tagged headings, source selection and column order", async ({ page }) => {
   await importFile(page, fixture("tagged-columns.pdf"));
   await expect(page.getByRole("heading", { name: "Harbor Field Notes" })).toBeVisible();

@@ -4,6 +4,7 @@ export interface SourceUnit {
   label: string;
   text: string;
   blocks: Block[];
+  playbackBlocks?: Block[];
   playable: boolean;
   linear?: boolean;
 }

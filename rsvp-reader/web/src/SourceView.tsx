@@ -1,22 +1,23 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Highlighter, StickyNote } from "lucide-react";
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { rangeKey } from "./annotations";
 import type { Annotation, TextRange } from "./annotations";
 import type { Book } from "./books/open";
 import type { Destination } from "./books/model";
-import type { PdfUnit } from "./books/pdf";
+import type { PdfBook, PdfImage } from "./books/pdf";
 import { blockAt, sentenceRanges } from "./positions";
 import type { Location, Passage } from "./positions";
 import type { Preferences } from "./preferences";
-import { IconButton } from "./ui";
+import { Dialog, IconButton } from "./ui";
 
 type SelectionMode = Preferences["selectionMode"];
 
 export function passageAt(book: Book, unit: number, offset: number, mode: SelectionMode) {
-  const block = blockAt(book.units[unit].blocks, offset);
-  if (!block) return;
+  const source = book.units[unit];
+  const block = blockAt(source.playbackBlocks ?? source.blocks, offset);
+  if (!block || (source.playbackBlocks && (offset < block.start || offset >= block.start + block.text.length))) return;
   if (mode === "paragraph") return { start: block.start, end: block.start + block.text.length };
   const sentences = sentenceRanges(block, book.locale);
   return sentences.find(range => range.end > offset) ?? sentences.at(-1);
@@ -87,19 +88,66 @@ function reveal(scroll: HTMLElement, target: Pick<DOMRect, "top" | "bottom">, al
   }
 }
 
-const PdfPageText = memo(function PdfPageText({ page, index, start, measure }: {
-  page: PdfUnit; index: number; start: number; measure: (element: HTMLElement | null) => void;
+type ReadingImage = Omit<PdfImage, "beforeBlock"> & { src: string };
+type ImagePreview = { blob: Blob; label: string };
+
+function PdfImagePreview({ image, onClose }: { image: ImagePreview; onClose: () => void }) {
+  const element = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const url = URL.createObjectURL(image.blob);
+    element.current!.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [image]);
+  return <Dialog title={image.label} className="pdf-image-preview" onClose={onClose} dismissOnBackdrop>
+    <img ref={element} alt={image.label} />
+  </Dialog>;
+}
+
+const PdfPageText = memo(function PdfPageText({ book, index, start, measure, onPreview }: {
+  book: PdfBook; index: number; start: number; measure: (element: HTMLElement | null) => void;
+  onPreview: (image: ImagePreview) => void;
 }) {
+  const page = book.units[index];
+  const [images, setImages] = useState<Map<number, ReadingImage[]>>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const urls: string[] = [];
+    void book.images(index, controller.signal).then(results => {
+      if (controller.signal.aborted || !results.length) return;
+      const groups = new Map<number, ReadingImage[]>();
+      for (const { beforeBlock, ...image } of results) {
+        const src = URL.createObjectURL(image.blob);
+        urls.push(src);
+        const group = groups.get(beforeBlock) ?? [];
+        group.push({ ...image, src });
+        groups.set(beforeBlock, group);
+      }
+      setImages(groups);
+    }, () => undefined);
+    return () => {
+      controller.abort();
+      urls.forEach(url => URL.revokeObjectURL(url));
+    };
+  }, [book, index]);
+  const illustrations = (beforeBlock: number) => images?.get(beforeBlock)?.map(({ src, width, height, blob, diagram }) => {
+    const label = `${diagram ? "Diagram" : "Illustration"} on page ${index + 1}`;
+    return <button key={src} type="button" className="pdf-illustration" aria-label={`Preview ${label.toLowerCase()}`}
+      onClick={() => onPreview({ blob, label })}>
+      <img src={src} width={width} height={height} alt={label} decoding="async" draggable={false} />
+    </button>;
+  });
   return <article aria-label={page.label} className="pdf-text-page" data-index={index} data-unit={index}
     ref={measure} style={{ transform: `translateY(${start}px)` }}>
     <div className="pdf-page-label" aria-hidden="true">{page.label}</div>
-    {page.blocks.map(block => {
+    {page.blocks.map((block, position) => {
       const Block = page.headings.has(block.start) ? "h2" : "p";
-      return <Block key={block.start}>
-        <span data-source={block.start} data-length={block.text.length}>{block.text}</span>
-      </Block>;
+      return <Fragment key={block.start}>
+        {illustrations(position)}
+        <Block><span data-source={block.start} data-length={block.text.length}>{block.text}</span></Block>
+      </Fragment>;
     })}
-    {!page.playable && <p className="muted">This page has no extractable text.</p>}
+    {illustrations(page.blocks.length)}
+    {!page.playable && !page.playbackBlocks && !images?.size && <p className="muted">This page has no extractable text.</p>}
   </article>;
 });
 
@@ -130,6 +178,7 @@ export function SourceView({ book, unit, mode, active, navigation, following, an
   const selecting = useRef(false);
   const pointer = useRef<{ x: number; y: number } | undefined>(undefined);
   const [selected, setSelected] = useState<{ range: TextRange; left: number; top: number }>();
+  const [preview, setPreview] = useState<ImagePreview>();
   const pending = useRef<Navigation | undefined>(undefined);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [hasCentered, setHasCentered] = useState(false);
@@ -336,6 +385,7 @@ export function SourceView({ book, unit, mode, active, navigation, following, an
 
   function choose(event: MouseEvent<HTMLDivElement>) {
     if (nativeRange(host.current!)) return;
+    if ((event.target as Element).closest(".pdf-illustration")) return;
     const link = (event.target as Element).closest<HTMLAnchorElement>("[data-book-link]");
     if (link) { event.preventDefault(); onLink(link.dataset.bookLink!); return; }
     const caret = caretAt(event.clientX, event.clientY);
@@ -373,11 +423,12 @@ export function SourceView({ book, unit, mode, active, navigation, following, an
     }}>
     <div ref={host}>
       {pdf ? <div className="book-text pdf-text" lang={pdf.locale} style={{ height: pages.getTotalSize() }}>
-        {visiblePages.map(page => <PdfPageText key={page.key} page={pdf.units[page.index]}
-          index={page.index} start={page.start} measure={pages.measureElement} />)}
+        {visiblePages.map(page => <PdfPageText key={page.key} book={pdf}
+          index={page.index} start={page.start} measure={pages.measureElement} onPreview={setPreview} />)}
       </div> : <div className="epub-text-host" data-unit={unit} style={{ paddingBlock: padding }} />}
     </div>
   </div>
+  {preview && <PdfImagePreview image={preview} onClose={() => setPreview(undefined)} />}
   {selected && <div className="selection-actions" role="group" aria-label="Selected text actions"
     style={{ left: selected.left, top: selected.top }} onMouseDown={event => event.preventDefault()}>
     <IconButton icon={Highlighter} label={currentAnnotation?.highlighted ? "Remove highlight" : "Save highlight"} onClick={() => {

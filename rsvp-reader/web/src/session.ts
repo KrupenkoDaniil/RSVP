@@ -51,7 +51,7 @@ export class ReaderSession {
     const words: Token[] = [];
     const sentences: Passage[] = [];
     const starts: number[] = [];
-    for (const block of source.blocks) {
+    for (const block of source.playbackBlocks ?? source.blocks) {
       const first = words.length;
       for (const token of tokenize(block.text, this.book.locale)) {
         words.push({ ...token, start: token.start + block.start, end: token.end + block.start });

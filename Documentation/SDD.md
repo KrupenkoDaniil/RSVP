@@ -50,7 +50,7 @@ Each adapter maps logical reading text to the displayed source. Use that mapping
 
 Save a shared reading position with the file’s SHA-256 hash, an EPUB spine item or PDF page, a UTF-16 offset into normalized logical text, and the mapping version. Keep format-specific anchors such as EPUB CFIs and PDF text-layer anchors inside their adapters. Each adapter translates between those anchors and the shared position.
 
-For PDF, resolve section destinations from bookmarks or tagged headings. Check logical text order independently from navigation. Reflow the extracted text with the book pane’s typography and render only the pages near the viewport. Retain original page numbers and offsets for navigation and progress.
+For PDF, resolve section destinations from bookmarks or tagged headings. Check logical text order independently from navigation. Reflow the extracted text with the book pane’s typography and render only the pages near the viewport. Crop raster images and vector diagrams from those pages and place them near their text in the book pane. Each figure opens in an enlarged preview. RSVP skips figures and text explicitly marked as part of a figure. Retain original page numbers and text offsets for navigation, progress, and playback.
 
 ## Server data and API
 

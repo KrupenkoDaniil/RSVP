@@ -148,6 +148,7 @@ export function Reader({ session, preferences, change, annotationScope }: {
         document.querySelector("dialog[open]")) return;
       const target = event.target instanceof Element ? event.target : undefined;
       if (target?.closest("textarea,input:not([type=range]),[contenteditable=true]")) return;
+      if (event.code === "Space" && target?.closest(".pdf-illustration")) return;
       event.preventDefault();
       if (event.code === "Space") { if (!event.repeat) toggle(); }
       else if (faster || slower) {

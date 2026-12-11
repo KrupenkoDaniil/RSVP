@@ -1,0 +1,60 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /Outlines 6 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 1 /Kids [3 0 R] >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 480] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 447 >>
+stream
+q 1 g 0 0 612 480 re f Q
+BT /F1 12 Tf 1 0 0 1 55 435 Tm (Before the diagrams.) Tj ET
+/Figure BMC
+q 0 0.3 0.9 rg 60 336 32 38 re f 97 336 32 59 re f 55 328 m 138 328 l S Q
+BT /F1 12 Tf 1 0 0 1 62 310 Tm (Diagram label.) Tj ET
+EMC
+BT /F1 12 Tf 1 0 0 1 55 275 Tm (Between the diagrams.) Tj ET
+q 0.1 0.7 0.2 rg 60 142 25 42 re f 94 142 25 55 re f 55 136 m 133 136 l S Q
+BT /F1 12 Tf 1 0 0 1 55 85 Tm (After the diagrams.) Tj ET
+q 55 57 m 500 57 l S Q
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+6 0 obj
+<< /Type /Outlines /First 7 0 R /Last 7 0 R /Count 1 >>
+endobj
+7 0 obj
+<< /Title (Chapter 1) /Parent 6 0 R /Dest [3 0 R /Fit] >>
+endobj
+14 0 obj
+<< /Title (Harbor Field Notes) /Author (RSVP test fixture) >>
+endobj
+xref
+0 15
+0000000000 65535 f 
+0000000015 00000 n 
+0000000080 00000 n 
+0000000137 00000 n 
+0000000263 00000 n 
+0000000760 00000 n 
+0000000830 00000 n 
+0000000901 00000 n 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000974 00000 n 
+trailer
+<< /Size 15 /Root 1 0 R /Info 14 0 R >>
+startxref
+1052
+%%EOF

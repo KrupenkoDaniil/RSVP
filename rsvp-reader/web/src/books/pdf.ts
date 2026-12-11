@@ -1,23 +1,30 @@
-import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
+import { AnnotationMode, getDocument, GlobalWorkerOptions } from "pdfjs-dist";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import type { StructTreeNode, TextContent, TextItem } from "pdfjs-dist/types/src/display/api";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import type { Block } from "../positions";
 import { readingLocale, sourceUnit } from "./model";
 import type { Destination, DocumentBook, SourceUnit } from "./model";
+import { trackPdfFigures } from "./pdfFigures";
 
 GlobalWorkerOptions.workerSrc = worker;
 
-type Run = { item: TextItem; index: number; tag?: string; artifact: boolean };
+type Run = { item: TextItem; index: number; tag?: string; artifact?: boolean; figure?: boolean };
 type PdfGroup = { runs: Run[]; heading?: boolean };
 type PdfAnchor = { start: number; x: number; y: number };
+type Bounds = [number, number, number, number];
 type Outline = NonNullable<Awaited<ReturnType<PDFDocumentProxy["getOutline"]>>>;
+
+export type PdfImage = { blob: Blob; width: number; height: number; beforeBlock: number; diagram: boolean };
 
 export interface PdfUnit extends SourceUnit {
   headings: Set<number>;
+  blockBounds: Bounds[];
 }
 
 export interface PdfBook extends DocumentBook<PdfUnit> {
   format: "pdf";
+  images(index: number, signal: AbortSignal): Promise<PdfImage[]>;
 }
 
 const textError = "This PDF needs an extractable text layer for its reading pages.";
@@ -30,17 +37,21 @@ const frontMatter = /^(?:cover|title page|copyright|front matter|обложка|
 
 function textRuns(content: TextContent) {
   const runs: Run[] = [];
-  const active: { id?: string; artifact: boolean }[] = [];
+  const active: { id?: string; artifact?: boolean; figure?: boolean }[] = [];
   let index = 0;
   for (const item of content.items) {
     if ("str" in item) {
       const tag = active.findLast(value => value.id)?.id;
-      if (item.str.trim()) runs.push({ item, index, tag, artifact: active.some(value => value.artifact) });
+      const { artifact, figure } = active.at(-1) ?? {};
+      if (item.str.trim()) runs.push({ item, index, tag, artifact, figure });
       index++;
     } else if (item.type === "endMarkedContent") {
       active.pop();
     } else {
-      active.push({ id: item.id, artifact: "tag" in item && item.tag === "Artifact" });
+      const parent = active.at(-1);
+      const tag = "tag" in item ? item.tag : undefined;
+      active.push({ id: item.id, artifact: parent?.artifact || tag === "Artifact",
+        figure: parent?.figure || tag === "Figure" });
     }
   }
   return runs;
@@ -123,11 +134,26 @@ function pageText(groups: PdfGroup[], number: number, needsAnchors: boolean) {
   let offset = 0;
   const headings: Destination[] = [];
   const anchors: PdfAnchor[] = [];
+  const blockBounds: Bounds[] = [];
+  const playbackBlocks: Block[] = [];
+  let hasFigureText = false;
   const paragraphs = groups.map(group => {
+    let left = Infinity, bottom = Infinity, right = -Infinity, top = -Infinity;
     let text = "";
+    let proseStart = 0;
+    function addProse() {
+      const slice = text.slice(proseStart);
+      const prose = slice.trimStart();
+      if (prose) playbackBlocks.push({ text: prose, start: offset + proseStart + slice.length - prose.length });
+    }
     let previous: TextItem | undefined;
     for (const run of group.runs) {
       const { item } = run;
+      const x = item.transform[4], y = item.transform[5];
+      left = Math.min(left, x);
+      bottom = Math.min(bottom, y);
+      right = Math.max(right, x + item.width);
+      top = Math.max(top, y + item.height);
       const trimmed = item.str.trim();
       const gap = previous && item.transform[4] - (previous.transform[4] + previous.width);
       if (previous && (previous.hasEOL || /\s$/u.test(previous.str) || /^\s/u.test(item.str) ||
@@ -136,15 +162,106 @@ function pageText(groups: PdfGroup[], number: number, needsAnchors: boolean) {
         text += " ";
       }
       if (needsAnchors) anchors.push({ start: offset + text.length, x: item.transform[4], y: item.transform[5] });
+      if (run.figure) { hasFigureText = true; addProse(); }
       text += trimmed;
+      if (run.figure) proseStart = text.length;
       previous = item;
     }
+    addProse();
     if (group.heading && text) headings.push({ unit: number, offset, label: text });
+    blockBounds.push([left, bottom, right, top]);
     offset += text.length + 2;
     return text;
   });
-  const unit = { ...sourceUnit(`Page ${number + 1}`, paragraphs), headings: new Set(headings.map(item => item.offset)) };
+  const unit = { ...sourceUnit(`Page ${number + 1}`, paragraphs), blockBounds,
+    headings: new Set(headings.map(item => item.offset)) };
+  if (hasFigureText) {
+    // Keep the original text offsets for saved positions and annotations.
+    const playable = playbackBlocks.some(block => /[\p{L}\p{N}]/u.test(block.text));
+    return { unit: { ...unit, playbackBlocks, playable }, headings, anchors };
+  }
   return { unit, headings, anchors };
+}
+
+async function pageImages(pdf: PDFDocumentProxy, index: number, unit: PdfUnit, signal: AbortSignal) {
+  const page = await pdf.getPage(index + 1);
+  if (signal.aborted) return [];
+  const size = page.getViewport({ scale: 1 });
+  const scale = Math.min(2, 1600 / Math.max(size.width, size.height));
+  const viewport = page.getViewport({ scale });
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+  const figures = trackPdfFigures();
+  const render = page.render({ canvas, viewport, recordImages: true, recordOperations: true,
+    operationsFilter: figures.filter, annotationMode: AnnotationMode.DISABLE });
+  const cancel = () => render.cancel();
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    await render.promise;
+    // PDF.js reports three normalized corners for each tracked image.
+    const coordinates: ArrayLike<number> | null = page.imageCoordinates;
+    const positions = unit.blockBounds.map(([left, bottom, right, top]) => {
+      const [x1, y1] = viewport.convertToViewportPoint(left, bottom);
+      const [x2, y2] = viewport.convertToViewportPoint(right, top);
+      return { left: Math.min(x1, x2), right: Math.max(x1, x2), top: Math.min(y1, y2), bottom: Math.max(y1, y2) };
+    });
+    const regions = figures.regions(page.recordedBBoxes, canvas.width, canvas.height, scale, unit.playable);
+    const illustrated = [...regions];
+    for (let i = 0; coordinates && i + 5 < coordinates.length; i += 6) {
+      const x1 = coordinates[i], y1 = coordinates[i + 1];
+      const x2 = coordinates[i + 2], y2 = coordinates[i + 3];
+      const x3 = coordinates[i + 4], y3 = coordinates[i + 5];
+      const x4 = x2 + x3 - x1, y4 = y2 + y3 - y1;
+      const left = Math.min(x1, x2, x3, x4) * canvas.width;
+      const top = Math.min(y1, y2, y3, y4) * canvas.height;
+      const right = Math.max(x1, x2, x3, x4) * canvas.width;
+      const bottom = Math.max(y1, y2, y3, y4) * canvas.height;
+      const contained = regions.some(({ bounds }) => left >= bounds[0] - 2 && top >= bounds[1] - 2 &&
+        right <= bounds[2] + 2 && bottom <= bounds[3] + 2);
+      if (!contained) illustrated.push({ bounds: [left, top, right, bottom], diagram: false });
+    }
+    const crops = [];
+    for (const { bounds: [left, top, right, bottom], diagram } of illustrated) {
+      const pad = diagram ? 2 : 0;
+      const x = Math.max(0, Math.floor(left - pad));
+      const y = Math.max(0, Math.floor(top - pad));
+      const w = Math.min(canvas.width, Math.ceil(right + pad)) - x;
+      const h = Math.min(canvas.height, Math.ceil(bottom + pad)) - y;
+      if (!(w > 0 && h > 0)) continue;
+      let beforeBlock = 0;
+      let nearest = Infinity;
+      positions.forEach(({ left, right, top, bottom }, block) => {
+        const horizontalGap = Math.max(0, left - (x + w), x - right);
+        const above = y + h / 2 < (top + bottom) / 2;
+        const distance = horizontalGap + Math.abs(above ? y + h - top : y - bottom);
+        if (distance < nearest) {
+          nearest = distance;
+          beforeBlock = above ? block : block + 1;
+        }
+      });
+      crops.push({ x, y, w, h, beforeBlock, diagram });
+    }
+    crops.sort((a, b) => a.beforeBlock - b.beforeBlock || a.y - b.y || a.x - b.x);
+    const imageCanvas = document.createElement("canvas");
+    const context = imageCanvas.getContext("2d");
+    const images: PdfImage[] = [];
+    for (const { x, y, w, h, beforeBlock, diagram } of crops) {
+      if (!context || signal.aborted) break;
+      imageCanvas.width = w;
+      imageCanvas.height = h;
+      context.drawImage(canvas, x, y, w, h, 0, 0, w, h);
+      const blob = await new Promise<Blob | null>(resolve => imageCanvas.toBlob(resolve));
+      if (blob) images.push({ blob, beforeBlock, diagram, width: Math.max(1, Math.round(w / scale)),
+        height: Math.max(1, Math.round(h / scale)) });
+    }
+    imageCanvas.width = 0;
+    return images;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    canvas.width = 0;
+    page.cleanup();
+  }
 }
 
 async function bookmarks(pdf: PDFDocumentProxy, outline: Outline, anchors: PdfAnchor[][]) {
@@ -234,9 +351,12 @@ export async function openPdf(bytes: ArrayBuffer): Promise<PdfBook> {
     return {
       format: "pdf", units, contents, main: contents.find(entry => chapterOne.test(entry.label)),
       title: info.Title || "Untitled PDF", author: info.Author || "",
-      locale: readingLocale(info.Language, sample), dispose() {},
+      locale: readingLocale(info.Language, sample),
+      images: (index, signal) => pageImages(pdf, index, units[index], signal),
+      dispose() { void task.destroy().catch(() => undefined); },
     };
-  } finally {
+  } catch (error) {
     await task.destroy().catch(() => undefined);
+    throw error;
   }
 }
