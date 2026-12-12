@@ -9,7 +9,7 @@ Readers sign in with an email code, store EPUB and PDF books privately, and resu
 
 ## Decision
 
-Use a single Python backend built with Django and Django REST Framework. Store account, book, preference, and progress records in PostgreSQL. Store book files in private S3-compatible object storage. Use django-allauth Headless for email codes and authorize each book transfer before issuing a short-lived signed URL.
+Use a single Python backend built with Django and Django REST Framework. Store account, book, preference, and progress records in PostgreSQL. Store book files in private S3-compatible object storage. Use django-allauth Headless for password and verified email-code flows. Authorize each book transfer before issuing a short-lived signed URL.
 
 Keep document rendering, text selection, and RSVP playback in the web client. Use an atomic revision check when saving progress so that a stale retry cannot overwrite a newer saved position.
 

@@ -35,12 +35,13 @@ class PositionSerializer(serializers.Serializer):
 class ProgressSerializer(serializers.Serializer):
     expectedRevision = serializers.IntegerField(min_value=0, max_value=2147483646)
     position = PositionSerializer()
+    finished = serializers.BooleanField(default=False)
 
 
 def progress_payload(progress):
     if progress is None:
-        return {"position": None, "revision": 0}
-    return {"position": progress.position, "revision": progress.revision}
+        return {"position": None, "revision": 0, "finished": False}
+    return {"position": progress.position, "revision": progress.revision, "finished": progress.finished}
 
 
 class PreferencesView(APIView):
@@ -77,9 +78,10 @@ class ProgressView(APIView):
             if values["expectedRevision"] != current["revision"]:
                 return Response(current, status=409)
             if progress is None:
-                progress = Progress.objects.create(book=book, position=values["position"])
+                progress = Progress.objects.create(book=book, position=values["position"], finished=values["finished"])
             else:
                 progress.position = values["position"]
                 progress.revision += 1
-                progress.save(update_fields=["position", "revision", "updated_at"])
+                progress.finished = progress.finished or values["finished"]
+                progress.save(update_fields=["position", "revision", "finished", "updated_at"])
         return Response(progress_payload(progress))

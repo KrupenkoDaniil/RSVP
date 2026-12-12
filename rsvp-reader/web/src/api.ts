@@ -1,22 +1,27 @@
-import type { Book } from "./books/open";
 import type { ReadingPosition } from "./positions";
 import type { Preferences } from "./preferences";
 
-export interface Account { id: number; email: string }
-export interface LibraryBook {
-  id: string;
+export interface Account { id: number; email: string; name: string; photo: string | null; hasPassword: boolean }
+export type ReadingStatus = "new" | "reading" | "finished";
+export interface BookDetails {
   title: string;
   author: string;
   format: "epub" | "pdf";
   sha256: string;
-  size: number;
 }
-export interface SavedProgress { position: ReadingPosition | null; revision: number }
+export interface LibraryBook extends BookDetails {
+  id: string;
+  size: number;
+  readingStatus: ReadingStatus;
+  lastReadAt: string | null;
+}
+export interface SavedProgress { position: ReadingPosition | null; revision: number; finished: boolean }
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly data: Record<string, unknown>) {
     const errors = data.errors as { message?: string }[] | undefined;
-    super(String(data.detail ?? errors?.[0]?.message ?? (status === 429 ? "Too many requests. Try again shortly." :
+    const fieldError = Object.values(data).find(value => Array.isArray(value) && typeof value[0] === "string") as string[] | undefined;
+    super(String(data.detail ?? errors?.[0]?.message ?? fieldError?.[0] ?? (status === 429 ? "Too many requests. Try again shortly." :
       status === 403 ? "Your session may have expired. Sign in and try again." : `Request failed (${status}).`)));
   }
 }
@@ -27,10 +32,10 @@ async function request<T>(path: string, method = "GET", data?: unknown, accepted
     const csrf = document.cookie.split("; ").find(value => value.startsWith("csrftoken="))?.slice(10);
     if (csrf) headers.set("X-CSRFToken", decodeURIComponent(csrf));
   }
-  if (data !== undefined) headers.set("Content-Type", "application/json");
+  if (data !== undefined && !(data instanceof FormData)) headers.set("Content-Type", "application/json");
   const response = await fetch("/api/" + path, {
     method, headers, credentials: "same-origin", cache: "no-store",
-    ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+    ...(data === undefined ? {} : { body: data instanceof FormData ? data : JSON.stringify(data) }),
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok && !accepted.includes(response.status)) throw new ApiError(response.status, payload);
@@ -38,21 +43,33 @@ async function request<T>(path: string, method = "GET", data?: unknown, accepted
 }
 
 const auth = "auth/browser/v1/auth/";
+type AuthFlow = { data?: { flows?: { id: string; is_pending?: boolean }[] } };
 export const api = {
   session: () => request<{ account: Account | null }>("session/"),
-  startAuth: (email: string, signup: boolean) =>
-    request(auth + (signup ? "signup" : "code/request"), "POST", { email }, [401]),
+  startAuth: (email: string, signup: boolean, password?: string, name?: string) =>
+    request(auth + (signup ? "signup" : "code/request"), "POST", { email, ...(signup ? { password, first_name: name } : {}) }, [401]),
+  passwordSignIn: (email: string, password: string) => request<AuthFlow>(auth + "login", "POST", { email, password }, [401]),
+  resendCode: (signup: boolean) => request(auth + (signup ? "email/verify/resend" : "code/resend"), "POST", undefined, [401]),
   verify: (code: string, signup: boolean) =>
     request(auth + (signup ? "email/verify" : "code/confirm"), "POST", { [signup ? "key" : "code"]: code }),
+  beginReset: (email: string) => request(auth + "password/request", "POST", { email }, [401]),
+  resetPassword: (key: string, password: string) => request(auth + "password/reset", "POST", { key, password }, [401]),
+  changePassword: (current_password: string, new_password: string) =>
+    request("auth/browser/v1/account/password/change", "POST", { current_password, new_password }),
+  reauthenticateCode: () => request(auth + "reauthenticate/code/request", "POST", undefined, [401]),
+  confirmReauthentication: (code: string) => request(auth + "reauthenticate/code/confirm", "POST", { code }),
+  profile: (data: FormData) => request<{ account: Account }>("profile/", "PATCH", data),
   signOut: () => request(auth + "session", "DELETE", undefined, [401]),
   library: () => request<LibraryBook[]>("books/"),
+  renameBook: (id: string, title: string) => request<LibraryBook>(`books/${id}/`, "PATCH", { title }),
+  deleteBook: (id: string) => request(`books/${id}/`, "DELETE", undefined, [404]),
   preferences: () => request<Preferences>("preferences/"),
   updatePreferences: (data: Partial<Preferences>) => request<Preferences>("preferences/", "PATCH", data),
   progress: (id: string) => request<SavedProgress>(`books/${id}/progress/`),
-  saveProgress: (id: string, position: ReadingPosition, expectedRevision: number) =>
-    request<SavedProgress>(`books/${id}/progress/`, "PUT", { position, expectedRevision }),
+  saveProgress: (id: string, position: ReadingPosition, expectedRevision: number, finished: boolean) =>
+    request<SavedProgress>(`books/${id}/progress/`, "PUT", { position, expectedRevision, finished }),
 
-  async upload(file: Blob, document: Book) {
+  async upload(file: Blob, document: BookDetails) {
     const { book, transfer } = await request<{ book: LibraryBook; transfer?: { url: string; headers: Record<string, string> } }>(
       "books/upload/", "POST", {
         title: document.title.slice(0, 300), author: document.author.slice(0, 300),

@@ -33,7 +33,7 @@ async function settings(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/read");
   await expect(page.getByRole("heading", { name: "The Measure of Light", exact: true })).toBeVisible();
 });
 
@@ -486,4 +486,48 @@ test("layout fits the viewport and fixed playback cadence stays close to 240 WPM
   expect(mean).toBeGreaterThan(205);
   expect(mean).toBeLessThan(300);
   expect(max).toBeLessThan(500);
+});
+
+test("side-by-side playback keeps the ORP anchor when shrinking long words", async ({ page }) => {
+  await page.setViewportSize({ width: 840, height: 900 });
+  await importFile(page, fixture("russian.epub"));
+  await expect(page.getByRole("heading", { name: "Записки у моря", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Side by side" }).click();
+  await page.getByRole("button", { name: "Start of text" }).click();
+  await source(page).getByText("берегу", { exact: true }).click();
+  const word = beat(page);
+  await expect(word).toHaveAttribute("aria-label", "На");
+  const preferredSize = await word.evaluate(element => getComputedStyle(element).fontSize);
+  const nextWord = page.getByRole("button", { name: "Next word", exact: true });
+  await nextWord.click();
+  await nextWord.click();
+  await expect(word).toHaveAttribute("aria-label", "сгущались");
+  await expect(page.locator(".stage")).toHaveAttribute("data-orp", "true");
+  await expect(word.locator(".pivot")).toHaveText("щ");
+  await expect.poll(() => word.evaluate((element, preferredSize) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const rects = [...range.getClientRects()];
+    const { left, right, height } = element.getBoundingClientRect();
+    const pivot = element.querySelector(".pivot")!.getBoundingClientRect();
+    const { fontSize, lineHeight } = getComputedStyle(element);
+    return {
+      oneLine: height <= parseFloat(lineHeight) + 1,
+      fits: rects.every(rect => rect.left >= left && rect.right <= right),
+      shrunk: parseFloat(fontSize) < parseFloat(preferredSize),
+      anchored: Math.abs((pivot.left + pivot.right) / 2 - (left + right) / 2) < 1,
+    };
+  }, preferredSize)).toEqual({ oneLine: true, fits: true, shrunk: true, anchored: true });
+
+  const displayedSize = () => word.evaluate(element => parseFloat(getComputedStyle(element).fontSize));
+  const narrowSize = await displayedSize();
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await expect.poll(displayedSize).toBeGreaterThan(narrowSize);
+  await page.setViewportSize({ width: 840, height: 900 });
+  await expect.poll(displayedSize).toBeCloseTo(narrowSize);
+  await page.getByRole("button", { name: "Next sentence", exact: true }).click();
+  await expect(word).toHaveAttribute("aria-label", "Тогда");
+  await nextWord.click();
+  await expect(word).toHaveAttribute("aria-label", "на");
+  await expect(word).toHaveCSS("font-size", preferredSize);
 });

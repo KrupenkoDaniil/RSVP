@@ -39,7 +39,7 @@ class ReadingStateTests(TestCase):
     def test_stale_offline_update_leaves_the_second_devices_position_intact(self):
         first = self.write(self.first, "put", self.url, {"expectedRevision": 0, "position": self.position(4)})
         self.assertEqual(first.status_code, 200)
-        self.assertEqual(first.json(), {"position": self.position(4), "revision": 1})
+        self.assertEqual(first.json(), {"position": self.position(4), "revision": 1, "finished": False})
         self.assertEqual(self.second.get(self.url).json(), first.json())
         newer = self.write(self.second, "put", self.url, {"expectedRevision": 1, "position": self.position(63)})
         self.assertEqual(newer.status_code, 200)
@@ -47,3 +47,17 @@ class ReadingStateTests(TestCase):
         self.assertEqual(stale.status_code, 409)
         self.assertEqual(stale.json(), newer.json())
         self.assertEqual(self.first.get(self.url).json(), newer.json())
+
+    def test_finished_book_appears_with_its_latest_status_in_the_library(self):
+        self.assertEqual(self.first.get("/api/books/").json()[0]["readingStatus"], "new")
+        res = self.write(self.first, "put", self.url, {"expectedRevision": 0, "position": self.position(4)})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(self.first.get("/api/books/").json()[0]["readingStatus"], "reading")
+        res = self.write(self.first, "put", self.url, {"expectedRevision": 1, "position": self.position(4), "finished": True})
+        self.assertTrue(res.json()["finished"])
+        book = self.first.get("/api/books/").json()[0]
+        self.assertEqual(book["readingStatus"], "finished")
+        self.assertIsNotNone(book["lastReadAt"])
+        self.assertTrue(self.write(self.second, "put", self.url, {
+            "expectedRevision": 2, "position": self.position(0),
+        }).json()["finished"])

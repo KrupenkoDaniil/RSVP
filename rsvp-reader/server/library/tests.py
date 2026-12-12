@@ -25,6 +25,23 @@ class LibraryTests(TestCase):
             "title": "Harbor diary", "format": "epub", "sha256": "a" * 64, "size": 15,
         }
 
+    @patch("library.storage.delete")
+    def test_only_the_owner_can_rename_and_delete_a_book(self, delete):
+        book = Book.objects.create(owner=self.first, status=Book.Status.AVAILABLE,
+                                   object_key="test-object", **self.payload)
+        url = f"/api/books/{book.id}/"
+        self.client.force_login(self.second)
+        self.assertEqual(self.client.patch(url, {"title": "New title"}, format="json").status_code, 404)
+        self.assertEqual(self.client.delete(url).status_code, 404)
+        delete.assert_not_called()
+        self.client.force_login(self.first)
+        self.assertEqual(self.client.patch(url, {"title": " "}, format="json").status_code, 400)
+        self.assertEqual(self.client.patch(url, {"title": "New title"}, format="json").json()["title"], "New title")
+        self.assertEqual(self.client.delete(url).status_code, 204)
+        delete.assert_called_once()
+        self.assertEqual(delete.call_args.args[0].object_key, book.object_key)
+        self.assertEqual(self.client.get("/api/books/").json(), [])
+
     @patch("library.storage.upload_transfer", return_value={"url": "https://storage.example.net/upload", "headers": {}})
     def test_uploads_stay_private_and_unavailable_until_verified(self, signer):
         start = self.client.post("/api/books/upload/", self.payload, format="json")

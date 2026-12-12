@@ -56,9 +56,9 @@ For PDF, resolve section destinations from bookmarks or tagged headings. Check l
 
 | Data | Contract |
 | --- | --- |
-| Account | Use django-allauth Headless for one-time email codes. Authorize requests from the signed-in account. |
-| Book | Store owner, title, format, SHA-256, object key, and upload status in PostgreSQL. The library API lists available books, starts and confirms uploads, and issues short-lived download URLs after checking ownership. Verify the object and checksum before marking the upload available. Prevent overwrites at the storage layer so saved positions continue to refer to the same bytes. |
-| Preferences and progress | The settings API saves preferences per account. The progress API saves a reading position and revision per account and book. An update compares the expected revision and increments it atomically. A stale request receives a conflict with the current saved position. |
+| Account | Use django-allauth Headless for email verification, password sign-in and reset, and one-time email sign-in. The owner-scoped profile stores the display name and a normalized JPEG. |
+| Book | Store owner, title, format, SHA-256, object key, and upload status in PostgreSQL. The library API lists available books, renames and deletes owned books, starts and confirms uploads, and issues short-lived download URLs after checking ownership. Verify the object and checksum before marking the upload available. Prevent overwrites at the storage layer so saved positions continue to refer to the same bytes. |
+| Preferences and progress | The settings API saves preferences per account. The progress API saves a reading position, completion state, and revision per account and book. An update compares the expected revision and increments it atomically. A stale request receives a conflict with the current saved position. |
 
 Keep the open book’s bytes and the latest unsaved position available to the active browser session. Save progress periodically and on playback transitions. Retry the latest pending save after reconnecting and show any conflict with a newer server position.
 

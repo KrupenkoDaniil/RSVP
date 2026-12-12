@@ -30,17 +30,29 @@ function Playback({ session, preferences, change, settings, toggle }: {
     observer.observe(stage.current!);
     return () => observer.disconnect();
   }, []);
-  if (context) context.font = `650 ${preferences.wordSize}px "Segoe UI", sans-serif`;
-  const fits = !word || !width || !context || Math.max(context.measureText(word.prefix).width,
-    context.measureText(word.suffix).width) + context.measureText(word.pivot).width / 2 < width / 2 - 13;
-  const orp = preferences.alignment === "orp" && fits && Boolean(word);
+  let wordSize = preferences.wordSize;
+  let orp = preferences.alignment === "orp" && Boolean(word);
+  const scaleToFit = preferences.layout === "side";
+  if (word && width && context && (orp || scaleToFit)) {
+    context.font = `650 ${wordSize}px "Segoe UI", sans-serif`;
+    // Keep 12px of space on each side plus 1px for rounding.
+    const availableWidth = Math.max(1, width - 26);
+    const requiredWidth = orp
+      ? context.measureText(word.pivot).width + 2 * Math.max(
+        context.measureText(word.prefix).width, context.measureText(word.suffix).width)
+      : context.measureText(word.text).width;
+    if (requiredWidth > availableWidth) {
+      if (scaleToFit) wordSize *= availableWidth / requiredWidth;
+      else orp = false;
+    }
+  }
   const action = frame.state === "playing" ? "Pause" : frame.state === "finished" ? "Replay" : "Play";
 
   return <section className="playback-panel panel" aria-label="Playback">
     <header className="panel-title"><h2>Playback</h2>
       <IconButton icon={Settings2} label="Reader settings" onClick={settings} />
     </header>
-    <div ref={stage} className="stage" data-orp={orp} style={{ "--word-size": `${preferences.wordSize}px` } as CSSProperties}>
+    <div ref={stage} className="stage" data-orp={orp} style={{ "--word-size": `${wordSize}px` } as CSSProperties}>
       {word ? <div className={`word ${orp ? "orp" : "centered"}`} data-testid="current-word" aria-label={word.text}>
         {orp ? <><span>{word.prefix}</span><span className="pivot">{word.pivot}</span><span>{word.suffix}</span></> : word.text}
       </div> : <p className="stage-empty">Choose a passage to begin.</p>}
@@ -71,8 +83,9 @@ function Playback({ session, preferences, change, settings, toggle }: {
   </section>;
 }
 
-export function Reader({ session, preferences, change, annotationScope }: {
+export function Reader({ session, preferences, change, annotationScope, showAnnotations }: {
   session: ReaderSession; preferences: Preferences; change: (value: Partial<Preferences>) => void; annotationScope: string;
+  showAnnotations?: boolean;
 }) {
   const { book } = session;
   const workspace = useRef<HTMLElement>(null);
@@ -83,7 +96,7 @@ export function Reader({ session, preferences, change, annotationScope }: {
   }));
   const [navigation, setNavigation] = useState<Destination & { align?: "start" }>(view);
   const [visiblePdfUnit, setVisiblePdfUnit] = useState(view.unit);
-  const [dialog, setDialog] = useState<"contents" | "settings" | "annotations">();
+  const [dialog, setDialog] = useState<"contents" | "settings" | "annotations" | undefined>(showAnnotations ? "annotations" : undefined);
   const [noteTarget, setNoteTarget] = useState<TextRange>();
   const [annotationTab, setAnnotationTab] = useState<AnnotationTab>("all");
   const annotations = useAnnotations(book, annotationScope);
@@ -102,6 +115,8 @@ export function Reader({ session, preferences, change, annotationScope }: {
       passage: playing ? passage : undefined } : undefined, [following, activeUnit, sentence, playing, passage]);
   const sectionLabel = (shownUnit === view.unit && view.label) || (book.format === "epub" ? book.units[shownUnit].label : "");
   const subtitle = [book.author, sectionLabel].filter(Boolean).join(" · ");
+
+  useEffect(() => { if (showAnnotations) setDialog("annotations"); }, [showAnnotations]);
 
   function navigate(destination: Destination) {
     setView(destination);

@@ -13,9 +13,20 @@ from .models import Book
 
 
 class BookSerializer(serializers.ModelSerializer):
+    readingStatus = serializers.SerializerMethodField()
+    lastReadAt = serializers.DateTimeField(source="progress.updated_at", default=None)
+
+    def get_readingStatus(self, book):
+        progress = getattr(book, "progress", None)
+        return "new" if progress is None else "finished" if progress.finished else "reading"
+
     class Meta:
         model = Book
-        fields = ("id", "title", "author", "format", "sha256", "size", "status")
+        fields = ("id", "title", "author", "format", "sha256", "size", "status", "readingStatus", "lastReadAt")
+
+
+class TitleSerializer(serializers.Serializer):
+    title = serializers.CharField(max_length=300)
 
 
 class UploadSerializer(serializers.Serializer):
@@ -40,7 +51,28 @@ def transfer_unavailable():
 
 class LibraryView(APIView):
     def get(self, request):
-        return Response(BookSerializer(owned_available(request), many=True).data)
+        return Response(BookSerializer(owned_available(request).select_related("progress"), many=True).data)
+
+
+class BookView(APIView):
+    def patch(self, request, book_id):
+        data = TitleSerializer(data=request.data)
+        with transaction.atomic():
+            book = get_object_or_404(owned_available(request).select_for_update(), pk=book_id)
+            data.is_valid(raise_exception=True)
+            book.title = data.validated_data["title"]
+            book.save(update_fields=["title"])
+        return Response(BookSerializer(book).data)
+
+    def delete(self, request, book_id):
+        with transaction.atomic():
+            book = get_object_or_404(owned_available(request).select_for_update(), pk=book_id)
+            try:
+                storage.delete(book)
+            except (ClientError, BotoCoreError):
+                return transfer_unavailable()
+            book.delete()
+        return Response(status=204)
 
 
 class StartUploadView(APIView):

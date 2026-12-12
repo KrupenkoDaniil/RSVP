@@ -37,8 +37,14 @@ export function excerpt(book: Book, { start, end }: TextRange) {
   return text.length > 180 ? text.slice(0, 180).trimEnd() + "…" : text;
 }
 
+const annotationKey = (scope: string, sha256: string) => `rsvp-annotations:${scope}:${mappingVersion}:${sha256}`;
+
+export function clearAnnotations(scope: string, sha256: string) {
+  try { localStorage.removeItem(annotationKey(scope, sha256)); } catch { /* Storage can be disabled. */ }
+}
+
 export function useAnnotations(book: Book, scope: string) {
-  const key = `rsvp-annotations:${scope}:${mappingVersion}:${book.sha256}`;
+  const key = annotationKey(scope, book.sha256);
   const saved = useMemo(() => {
     try {
       const values: Annotation[] = JSON.parse(localStorage.getItem(key) ?? "[]");

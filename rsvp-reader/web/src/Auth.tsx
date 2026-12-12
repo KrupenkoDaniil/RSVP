@@ -1,61 +1,138 @@
-import { useState } from "react";
-import type { FormEvent } from "react";
+import { BookOpen, Eye, EyeOff } from "lucide-react";
+import { useId, useState } from "react";
+import type { FormEvent, InputHTMLAttributes } from "react";
 import { api } from "./api";
 import type { Account } from "./api";
-import { Dialog } from "./ui";
 
 export function errorMessage(failure: unknown) {
   if (failure instanceof TypeError) return "Could not complete the request. Check your connection and try again.";
   return failure instanceof Error ? failure.message : "Something went wrong. Try again.";
 }
 
-export function SignIn({ onClose, signedIn }: { onClose: () => void; signedIn: (account: Account) => void }) {
+export function PasswordField({ label, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+  const [visible, setVisible] = useState(false);
+  const id = useId();
+  return <div className="password-control"><label htmlFor={id}>{label}</label><div className="password-field">
+    <input {...props} id={id} type={visible ? "text" : "password"} required />
+    <button type="button" className="password-toggle" aria-label={visible ? "Hide password" : "Show password"}
+      onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}</button>
+  </div></div>;
+}
+
+type Mode = "signin" | "register" | "code" | "reset";
+
+export function SignIn({ signedIn }: { signedIn: (account: Account) => void }) {
+  const [mode, setMode] = useState<Mode>("signin");
+  const [pending, setPending] = useState<Exclude<Mode, "signin">>();
   const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
-  const [signup, setSignup] = useState(false);
-  const [sent, setSent] = useState(false);
+  const [name, setName] = useState("");
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const title = pending === "reset" ? "Set a new password" : pending ? "Check your email" :
+    { signin: "Sign in", register: "Create an account", code: "Sign in with a code", reset: "Reset your password" }[mode];
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setWorking(true);
+  function choose(next: Mode) {
+    setMode(next);
+    setPending(undefined);
     setError("");
-    try {
-      await api.session();
-      if (!sent) {
-        await api.startAuth(email, signup);
-        setSent(true);
-      } else {
-        await api.verify(code.trim(), signup);
-        const { account } = await api.session();
-        if (!account) throw new Error("The code did not sign you in. Request another code.");
-        signedIn(account);
-      }
-    } catch (failure) {
-      setError(errorMessage(failure));
-    } finally {
-      setWorking(false);
-    }
+    setStatus("");
   }
 
-  return <Dialog title={sent ? "Enter your email code" : signup ? "Create account" : "Sign in"} onClose={onClose}>
-    <form className="fields" onSubmit={submit}>
-      {sent ? <>
-        <p className="muted">Enter the code sent to {email}.</p>
-        <label>Email code<input key="code" autoFocus autoComplete="one-time-code"
-          value={code} onChange={event => setCode(event.target.value)} required /></label>
-      </> : <label>Email address<input key="email" type="email" autoFocus autoComplete="email"
-        value={email} onChange={event => setEmail(event.target.value)} required /></label>}
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const password = String(data.get("password") ?? "");
+    const code = String(data.get("code") ?? "").trim();
+    const address = email.trim();
+    setWorking(true);
+    setError("");
+    setStatus("");
+    try {
+      if (pending === "reset") {
+        await api.resetPassword(code, password);
+        choose("signin");
+        setStatus("Password updated. Sign in with your new password.");
+        return;
+      }
+      if (pending) await api.verify(code, pending === "register");
+      else {
+        await api.session();
+        switch (mode) {
+          case "register":
+          case "code":
+            await api.startAuth(address, mode === "register", password, name.trim());
+            setPending(mode);
+            return;
+          case "reset":
+            await api.beginReset(address);
+            setPending("reset");
+            return;
+          case "signin": {
+            const login = await api.passwordSignIn(address, password);
+            if (login.data?.flows?.some(flow => flow.id === "verify_email" && flow.is_pending)) {
+              setPending("register");
+              return;
+            }
+          }
+        }
+      }
+      const { account } = await api.session();
+      if (!account) throw new Error("We could not sign you in. Try again or request an email code.");
+      signedIn(account);
+    } catch (failure) { setError(errorMessage(failure)); }
+    finally { setWorking(false); }
+  }
+
+  async function resend() {
+    if (!pending) return;
+    setWorking(true);
+    setError("");
+    setStatus("");
+    try {
+      if (pending === "reset") await api.beginReset(email.trim());
+      else await api.resendCode(pending === "register");
+      setStatus("A new code was requested.");
+    } catch (failure) { setError(errorMessage(failure)); }
+    finally { setWorking(false); }
+  }
+
+  return <main className="site-page auth-page">
+    <div className="auth-intro"><BookOpen size={29} aria-hidden="true" />
+      <h1>{title}</h1>
+      <p>{pending ? `Enter the verification code sent to ${email.trim()}.` :
+        mode === "reset" ? "We’ll send you a code to choose a new password." :
+        mode === "code" ? "We’ll send a one-time sign-in code to your email." :
+        "Keep your library and reading position with you across devices."}</p>
+    </div>
+    <form className="fields auth-form" onSubmit={submit} key={pending ?? mode}>
+      {pending ? <label>Email code<input name="code" autoFocus autoComplete="one-time-code" required /></label> :
+        <>
+          {mode === "register" && <label>Name<input autoComplete="name" value={name}
+            onChange={event => setName(event.target.value)} maxLength={100} required /></label>}
+          <label>Email address<input type="email" value={email} autoComplete="username"
+            onChange={event => setEmail(event.target.value)} required /></label>
+        </>}
+      {((!pending && (mode === "signin" || mode === "register")) || pending === "reset") &&
+        <PasswordField name="password" label={pending === "reset" ? "New password" : "Password"}
+          autoComplete={mode === "signin" && !pending ? "current-password" : "new-password"}
+          minLength={mode === "signin" && !pending ? undefined : 8} />}
       {error && <div role="alert" className="inline-error">{error}</div>}
-      <div className="library-actions">
-        <button className="button" disabled={working}>{working ? "Please wait…" : sent ? "Verify code" : "Send code"}</button>
-        <button type="button" className="button" disabled={working} onClick={() => {
-          setError("");
-          if (sent) { setSent(false); setCode(""); }
-          else setSignup(!signup);
-        }}>{sent ? "Back" : signup ? "Sign in instead" : "Create account"}</button>
+      {status && <p role="status" className="form-status">{status}</p>}
+      <button className="button primary-button" disabled={working}>
+        {working ? "Please wait…" : pending === "reset" ? "Reset password" : pending ? "Verify code" :
+          mode === "signin" ? "Sign in" : mode === "register" ? "Create account" : "Send code"}
+      </button>
+      <div className="auth-links">
+        {pending ? <>
+          <button type="button" disabled={working} onClick={resend}>Resend code</button>
+          <button type="button" disabled={working} onClick={() => choose(mode)}>Back</button>
+        </> : mode === "signin" ? <>
+          <button type="button" disabled={working} onClick={() => choose("register")}>Create an account</button>
+          <button type="button" disabled={working} onClick={() => choose("code")}>Use an email code</button>
+          <button type="button" disabled={working} onClick={() => choose("reset")}>Forgot password?</button>
+        </> : <button type="button" disabled={working} onClick={() => choose("signin")}>Back to sign in</button>}
       </div>
     </form>
-  </Dialog>;
+  </main>;
 }

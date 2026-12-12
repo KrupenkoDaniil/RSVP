@@ -22,7 +22,7 @@ npm ci
 npm run dev
 ```
 
-Open the Vite URL shown in the terminal. The built-in sample and local imports work without an account. Django prints local sign-in codes to its terminal by default. For the signed-in library, set the bucket and AWS credentials or configure an S3-compatible endpoint in `.env`. Add the actual Vite browser origin to that bucket's CORS rules. Use the same host name in the browser and in those rules, including the port.
+Open the Vite URL shown in the terminal. The Library saves imported books on this device automatically. Open the sample from an empty Library or at `/read`. Django prints local verification and sign-in codes to its terminal by default. For private sync when signed in, set the bucket and AWS credentials or configure an S3-compatible endpoint in `.env`. Add the actual Vite browser origin to that bucket's CORS rules. Use the same host name in the browser and in those rules, including the port.
 
 ## Read a book
 
@@ -44,7 +44,7 @@ The EPUB and PDF fixtures can be recreated with `python tools/make_fixtures.py`.
 ## Deploy
 
 1. Set `DJANGO_DEBUG=0`, provide a production secret, and configure `RSVP_DOMAIN`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `DATABASE_URL`, and SMTP in `.env`. Point DNS at the deployment host. Use a PostgreSQL endpoint accessible from the API container.
-2. Create a private S3 bucket with public access blocked. Give the API role permission to list that bucket and read or create objects under `books/`. Keep its credentials server-side. Apply [the CORS example](deploy/s3-cors.json) with the exact app origin and [the conditional-write policy example](deploy/s3-conditional-writes.json) with your bucket name. Use a provider that enforces create-only PUTs with `If-None-Match: *`. Set `RSVP_STORAGE_ORIGIN` to the browser-facing origin that appears in signed URLs.
+2. Create a private S3 bucket with public access blocked. Give the API role permission to list that bucket and read, create, or delete objects under `books/`. Keep its credentials server-side. Apply [the CORS example](deploy/s3-cors.json) with the exact app origin and [the conditional-write policy example](deploy/s3-conditional-writes.json) with your bucket name. Use a provider that enforces create-only PUTs with `If-None-Match: *`. Set `RSVP_STORAGE_ORIGIN` to the browser-facing origin that appears in signed URLs.
 3. Build and start the app from this directory.
 
 ```sh

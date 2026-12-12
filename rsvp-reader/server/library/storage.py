@@ -60,6 +60,10 @@ def download_transfer(book):
     )
 
 
+def delete(book):
+    client().delete_object(Bucket=settings.S3_BUCKET, Key=book.object_key)
+
+
 def verify(book):
     s3 = client()
     params = {"Bucket": settings.S3_BUCKET, "Key": book.object_key}
