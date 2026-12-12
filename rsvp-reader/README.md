@@ -4,14 +4,14 @@ A web reader for reflowable EPUB 3 and qualifying PDFs. Open a book locally to b
 
 ## Run locally
 
-Use Node.js 24 and Python 3.13. Copy `.env.example` to `.env`. Leave `DATABASE_URL` blank for SQLite. Django creates `server/db.sqlite3` when you run the migrations. To use a local PostgreSQL instance instead, set `DATABASE_URL` to its connection URL.
+Install Node.js 24 and [uv](https://docs.astral.sh/uv/getting-started/installation/). The project selects Python 3.13, which `uv` downloads if needed. Copy `.env.example` to `.env`. Leave `DATABASE_URL` blank for SQLite. Django creates `server/db.sqlite3` when you run the migrations. To use a local PostgreSQL instance instead, set `DATABASE_URL` to its connection URL.
 
-From this directory, run `python -m venv .venv`. Activate the environment with `.venv\Scripts\Activate.ps1` on Windows PowerShell or `. .venv/bin/activate` in a POSIX shell.
+From this directory, sync the locked Python dependencies and start Django.
 
 ```sh
-python -m pip install -r server/requirements.txt
-python server/manage.py migrate
-python server/manage.py runserver 127.0.0.1:8000
+uv sync --locked
+uv run --locked python server/manage.py migrate
+uv run --locked python server/manage.py runserver 127.0.0.1:8000
 ```
 
 Use a second terminal for the frontend.
@@ -35,17 +35,17 @@ Open the Vite URL shown in the terminal. The Library saves imported books on thi
 
 ## Verify
 
-From the project directory, run `python server/manage.py test accounts library reading_state` and `python server/manage.py makemigrations --check --dry-run`. The tests use an in-memory database with the default SQLite configuration. If you opt into PostgreSQL, the role needs permission to create the test database.
+From the project directory, run `uv run --locked python server/manage.py test accounts library reading_state` and `uv run --locked python server/manage.py makemigrations --check --dry-run`. The tests use an in-memory database with the default SQLite configuration. If you opt into PostgreSQL, the role needs permission to create the test database.
 
 From `web/`, run `npm run build`, `npm test`, and `npx playwright install firefox chromium`. Install desktop Google Chrome for the Chrome project. Run `npm run test:e2e` to check the reading flows. To include the library flows, start Django with a disposable S3-compatible bucket whose CORS allows `http://127.0.0.1:4173`. Set `DJANGO_EMAIL_BACKEND=django.core.mail.backends.filebased.EmailBackend`, set `EMAIL_FILE_PATH` to an absolute mail directory, and set `RSVP_E2E_MAIL_DIR` to the same directory for Playwright. The integration run writes disposable accounts and books.
 
-The EPUB and PDF fixtures can be recreated with `python tools/make_fixtures.py`.
+The EPUB and PDF fixtures can be recreated with `uv run --locked python tools/make_fixtures.py`.
 
 ## Deploy
 
 1. Set `DJANGO_DEBUG=0`, provide a production secret, and configure `RSVP_DOMAIN`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `DATABASE_URL`, and SMTP in `.env`. Point DNS at the deployment host. Use a PostgreSQL endpoint accessible from the API container.
 2. Create a private S3 bucket with public access blocked. Give the API role permission to list that bucket and read, create, or delete objects under `books/`. Keep its credentials server-side. Apply [the CORS example](deploy/s3-cors.json) with the exact app origin and [the conditional-write policy example](deploy/s3-conditional-writes.json) with your bucket name. Use a provider that enforces create-only PUTs with `If-None-Match: *`. Set `RSVP_STORAGE_ORIGIN` to the browser-facing origin that appears in signed URLs.
-3. Build and start the app from this directory.
+3. Build and start the app from this directory. The API image installs its Python dependencies from the same `uv.lock` used for local development.
 
 ```sh
 docker compose build

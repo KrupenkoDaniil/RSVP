@@ -1,6 +1,8 @@
 services:
   api:
-    build: ./server
+    build:
+      context: .
+      dockerfile: server/Dockerfile
     env_file: .env
     environment:
       DJANGO_DEBUG: "0"
