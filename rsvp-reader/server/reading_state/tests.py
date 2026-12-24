@@ -16,6 +16,7 @@ class ReadingStateTests(TestCase):
         self.second = APIClient(enforce_csrf_checks=True)
         for device in (self.first, self.second):
             device.force_login(self.owner)
+            device.credentials(HTTP_X_RSVP_ACCOUNT=str(self.owner.pk))
             device.get("/api/session/")
         self.url = f"/api/books/{self.book.id}/progress/"
 

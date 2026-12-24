@@ -1,15 +1,18 @@
 import re
 from io import BytesIO
 
+from allauth.account.models import EmailAddress
 from django.core import mail
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.contrib.auth import get_user_model
-from django.test import Client, TestCase
+from django.test import Client, TestCase, override_settings
 from PIL import Image
 from rest_framework.test import APIClient
 
 
+@override_settings(ACCOUNT_LOGIN_METHODS={"email"}, ACCOUNT_SIGNUP_FIELDS=["email*", "password1"],
+                   ACCOUNT_EMAIL_VERIFICATION="mandatory", ACCOUNT_EMAIL_VERIFICATION_BY_CODE_ENABLED=True, USERNAME_SIGNUP=False)
 class EmailCodeTests(TestCase):
     def setUp(self):
         cache.clear()
@@ -79,6 +82,7 @@ class ProfileTests(TestCase):
         client = APIClient(enforce_csrf_checks=True)
         owner = get_user_model().objects.create_user(username="first", email="first@example.net")
         client.force_login(owner)
+        client.credentials(HTTP_X_RSVP_ACCOUNT=str(owner.pk))
         client.get("/api/session/")
         self.assertEqual(client.patch("/api/profile/", {"name": "Reader"}, format="multipart").status_code, 403)
         csrf = {"HTTP_X_CSRFTOKEN": client.cookies["csrftoken"].value}
@@ -96,4 +100,63 @@ class ProfileTests(TestCase):
         self.assertEqual(Image.open(BytesIO(photo.content)).size, (384, 256))
         self.assertEqual(client.get("/api/session/").json()["account"], account)
         client.force_login(get_user_model().objects.create_user(username="second"))
+        client.credentials()
         self.assertEqual(client.get(account["photo"]).status_code, 404)
+
+
+@override_settings(USERNAME_SIGNUP=True, ACCOUNT_LOGIN_METHODS={"username"},
+                   ACCOUNT_SIGNUP_FIELDS=["username*", "password1*"], ACCOUNT_EMAIL_VERIFICATION="none")
+class UsernameTests(TestCase):
+    credentials = {"username": "harbor", "password": "JadeMist_Summer91!"}
+
+    def setUp(self):
+        cache.clear()
+
+    def test_existing_email_account_can_use_code(self):
+        email = "existing@example.net"
+        user = get_user_model().objects.create_user(username="existing", email=email)
+        EmailAddress.objects.create(user=user, email=email, primary=True, verified=True)
+        client = Client()
+        response = client.post("/api/auth/browser/v1/auth/code/request", {"email": email}, content_type="application/json")
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(mail.outbox[-1].to, [email])
+
+    def test_browser_signup_and_login(self):
+        client = Client(enforce_csrf_checks=True)
+        client.get("/api/session/")
+        for route in ("signup", "login"):
+            response = client.post("/api/auth/browser/v1/auth/" + route, self.credentials,
+                                   content_type="application/json", HTTP_X_CSRFTOKEN=client.cookies["csrftoken"].value)
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(client.get("/api/session/").json()["account"]["username"], "harbor")
+            client.logout()
+            client.get("/api/session/")
+        self.assertFalse(mail.outbox)
+
+    @override_settings(CORS_ALLOWED_ORIGINS=["https://localhost"])
+    def test_app_session(self):
+        client = Client(enforce_csrf_checks=True)
+        response = client.post("/api/auth/app/v1/auth/signup", self.credentials,
+                               content_type="application/json", HTTP_ORIGIN="https://localhost")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response["Access-Control-Allow-Origin"], "https://localhost")
+        headers = {"HTTP_X_SESSION_TOKEN": response.json()["meta"]["session_token"]}
+        app = Client(enforce_csrf_checks=True)
+        account = app.get("/api/session/", **headers).json()["account"]
+        self.assertEqual(account["username"], "harbor")
+        headers["HTTP_X_RSVP_ACCOUNT"] = str(account["id"])
+        self.assertEqual(app.patch("/api/preferences/", {"wpm": 420}, content_type="application/json",
+                                   **headers).status_code, 200)
+        app.delete("/api/auth/app/v1/auth/session", **headers)
+        self.assertEqual(app.get("/api/books/", **headers).status_code, 403)
+
+    def test_switched_session_rejects_stale_requests(self):
+        client = Client()
+        client.force_login(get_user_model().objects.create_user(username="second"))
+        for headers in ({}, {"HTTP_X_RSVP_ACCOUNT": "9999"}):
+            self.assertEqual(client.post("/api/books/upload/", **headers).status_code, 403)
+            self.assertEqual(client.patch("/api/preferences/", **headers).status_code, 403)
+        self.assertEqual(client.get("/api/books/", HTTP_X_RSVP_ACCOUNT="9999").status_code, 403)
+        response = client.delete("/api/auth/browser/v1/auth/session", HTTP_X_RSVP_ACCOUNT="9999")
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(client.get("/api/session/").json()["account"]["username"], "second")

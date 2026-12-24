@@ -1,9 +1,22 @@
 import { Camera, LogOut, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { ApiError, api } from "./api";
+import { ApiError, api, fetchPhoto } from "./api";
 import type { Account as Identity } from "./api";
 import { errorMessage, PasswordField } from "./Auth";
+
+export function ProfilePhoto({ path, alt }: { path: string; alt: string }) {
+  const [src, setSrc] = useState<string>();
+  useEffect(() => {
+    let active = true;
+    let url: string | undefined;
+    void fetchPhoto(path).then(blob => {
+      if (active) setSrc(url = URL.createObjectURL(blob));
+    }).catch(() => undefined);
+    return () => { active = false; if (url) URL.revokeObjectURL(url); };
+  }, [path]);
+  return src ? <img src={src} alt={alt} /> : <UserRound aria-hidden="true" />;
+}
 
 export function Account({ account, change, signOut }: {
   account: Identity; change: (account: Identity) => void; signOut: () => Promise<void>;
@@ -80,13 +93,14 @@ export function Account({ account, change, signOut }: {
   }
 
   return <main className="site-page account-page">
-    <div className="account-heading"><h1>Account settings</h1><span>{account.email}</span></div>
+    <div className="account-heading"><h1>Account settings</h1><span>{account.email || account.username}</span></div>
     <div className="account-sections">
       <section className="settings-section">
         <h2>Profile</h2>
         <form className="fields" onSubmit={updateProfile}>
           <div className="profile-photo-row">
-            <div className="profile-photo">{preview || account.photo ? <img src={preview ?? account.photo!} alt="Profile photo" /> :
+            <div className="profile-photo">{preview ? <img src={preview} alt="Profile photo" /> :
+              account.photo ? <ProfilePhoto path={account.photo} alt="Profile photo" /> :
               <UserRound size={31} aria-hidden="true" />}</div>
             <label className="button photo-picker"><Camera size={17} aria-hidden="true" />Change photo
               <input type="file" accept="image/jpeg,image/png,image/webp" onChange={event => {

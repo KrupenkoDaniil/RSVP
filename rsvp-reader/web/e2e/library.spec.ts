@@ -203,3 +203,40 @@ test("private upload, second-device restore and stale offline retry", async ({ p
   expect(await (await page.request.get("/api/books/")).json()).toEqual([]);
   expect((await page.request.get(storedFile)).status()).toBe(404);
 });
+
+test("development signup, independent upload retries and cross-tab logout", async ({ page, context }) => {
+  test.skip(!process.env.RSVP_E2E_USERNAME, "Requires Django with username signup.");
+  const username = "reader-" + randomUUID();
+  await page.goto("/account");
+  await page.getByRole("button", { name: "Create an account" }).click();
+  await expect(page.locator("form input")).toHaveCount(2);
+  await page.getByLabel("Username").fill(username);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByText(username)).toBeVisible();
+
+  const other = await context.newPage();
+  await other.goto("/account");
+  await expect(other.getByText(username)).toBeVisible();
+  const attempted: string[] = [];
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/books/upload/", async route => {
+    attempted.push(route.request().postDataJSON().sha256);
+    await blocked;
+    return route.fulfill({ status: 503, json: {} });
+  });
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  for (const file of [sample, fileURLToPath(new URL("./fixtures/untagged-bookmark.pdf", import.meta.url))]) {
+    await page.getByLabel("Choose an EPUB or PDF").setInputFiles(file);
+    await expect(beat(page)).toBeVisible();
+    await page.getByRole("link", { name: "Library", exact: true }).click();
+  }
+  expect(attempted).toHaveLength(1);
+  release();
+  await expect.poll(() => new Set(attempted).size).toBe(2);
+  expect(attempted).toHaveLength(2);
+  await other.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("heading", { name: "No saved books" })).toBeVisible();
+  await other.close();
+});

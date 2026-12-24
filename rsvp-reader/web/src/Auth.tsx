@@ -21,7 +21,7 @@ export function PasswordField({ label, ...props }: InputHTMLAttributes<HTMLInput
 
 type Mode = "signin" | "register" | "code" | "reset";
 
-export function SignIn({ signedIn }: { signedIn: (account: Account) => void }) {
+export function SignIn({ signedIn, usernameSignup }: { usernameSignup: boolean; signedIn: (account: Account) => void }) {
   const [mode, setMode] = useState<Mode>("signin");
   const [pending, setPending] = useState<Exclude<Mode, "signin">>();
   const [email, setEmail] = useState("");
@@ -58,7 +58,9 @@ export function SignIn({ signedIn }: { signedIn: (account: Account) => void }) {
       if (pending) await api.verify(code, pending === "register");
       else {
         await api.session();
-        switch (mode) {
+        if (usernameSignup && (mode === "register" || mode === "signin")) {
+          await api.usernameAuth(address, password, mode === "register");
+        } else switch (mode) {
           case "register":
           case "code":
             await api.startAuth(address, mode === "register", password, name.trim());
@@ -78,7 +80,7 @@ export function SignIn({ signedIn }: { signedIn: (account: Account) => void }) {
         }
       }
       const { account } = await api.session();
-      if (!account) throw new Error("We could not sign you in. Try again or request an email code.");
+      if (!account) throw new Error("We could not sign you in. Try again.");
       signedIn(account);
     } catch (failure) { setError(errorMessage(failure)); }
     finally { setWorking(false); }
@@ -107,6 +109,9 @@ export function SignIn({ signedIn }: { signedIn: (account: Account) => void }) {
     </div>
     <form className="fields auth-form" onSubmit={submit} key={pending ?? mode}>
       {pending ? <label>Email code<input name="code" autoFocus autoComplete="one-time-code" required /></label> :
+        usernameSignup && (mode === "register" || mode === "signin") ?
+          <label>Username<input name="username" value={email} autoComplete="username" autoCapitalize="none"
+            onChange={event => setEmail(event.target.value)} maxLength={150} required /></label> :
         <>
           {mode === "register" && <label>Name<input autoComplete="name" value={name}
             onChange={event => setName(event.target.value)} maxLength={100} required /></label>}
@@ -129,8 +134,10 @@ export function SignIn({ signedIn }: { signedIn: (account: Account) => void }) {
           <button type="button" disabled={working} onClick={() => choose(mode)}>Back</button>
         </> : mode === "signin" ? <>
           <button type="button" disabled={working} onClick={() => choose("register")}>Create an account</button>
-          <button type="button" disabled={working} onClick={() => choose("code")}>Use an email code</button>
-          <button type="button" disabled={working} onClick={() => choose("reset")}>Forgot password?</button>
+          <button type="button" disabled={working} onClick={() => choose("code")}>
+            {usernameSignup ? "Existing email account" : "Use an email code"}
+          </button>
+          {!usernameSignup && <button type="button" disabled={working} onClick={() => choose("reset")}>Forgot password?</button>}
         </> : <button type="button" disabled={working} onClick={() => choose("signin")}>Back to sign in</button>}
       </div>
     </form>

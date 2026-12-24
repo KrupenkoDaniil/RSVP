@@ -21,6 +21,7 @@ class LibraryTests(TestCase):
         self.second = get_user_model().objects.create_user(username="second")
         self.client = APIClient()
         self.client.force_login(self.first)
+        self.client.credentials(HTTP_X_RSVP_ACCOUNT=str(self.first.pk))
         self.payload = {
             "title": "Harbor diary", "format": "epub", "sha256": "a" * 64, "size": 15,
         }
@@ -31,10 +32,12 @@ class LibraryTests(TestCase):
                                    object_key="test-object", **self.payload)
         url = f"/api/books/{book.id}/"
         self.client.force_login(self.second)
+        self.client.credentials(HTTP_X_RSVP_ACCOUNT=str(self.second.pk))
         self.assertEqual(self.client.patch(url, {"title": "New title"}, format="json").status_code, 404)
         self.assertEqual(self.client.delete(url).status_code, 404)
         delete.assert_not_called()
         self.client.force_login(self.first)
+        self.client.credentials(HTTP_X_RSVP_ACCOUNT=str(self.first.pk))
         self.assertEqual(self.client.patch(url, {"title": " "}, format="json").status_code, 400)
         self.assertEqual(self.client.patch(url, {"title": "New title"}, format="json").json()["title"], "New title")
         self.assertEqual(self.client.delete(url).status_code, 204)
@@ -51,6 +54,7 @@ class LibraryTests(TestCase):
         self.assertEqual(self.client.get("/api/books/").json(), [])
         self.assertEqual(self.client.get(f"{prefix}/download/").status_code, 404)
         self.client.force_login(self.second)
+        self.client.credentials(HTTP_X_RSVP_ACCOUNT=str(self.second.pk))
         self.assertEqual(self.client.post(f"{prefix}/confirm/").status_code, 404)
         self.assertEqual(self.client.get(f"{prefix}/download/").status_code, 404)
         self.assertEqual(self.client.get(f"{prefix}/progress/").status_code, 404)
@@ -59,6 +63,7 @@ class LibraryTests(TestCase):
         self.assertNotEqual(other["id"], book["id"])
 
         self.client.force_login(self.first)
+        self.client.credentials(HTTP_X_RSVP_ACCOUNT=str(self.first.pk))
         with patch("library.storage.verify", side_effect=[None, False, True]):
             self.assertEqual(self.client.post(f"{prefix}/confirm/").status_code, 409)
             self.assertEqual(self.client.post(f"{prefix}/confirm/").status_code, 422)
@@ -73,6 +78,7 @@ class LibraryTests(TestCase):
         with patch("library.storage.download_transfer", return_value="https://storage.example.net/download"):
             self.assertEqual(self.client.get(f"{prefix}/download/").status_code, 200)
         self.client.force_login(self.second)
+        self.client.credentials(HTTP_X_RSVP_ACCOUNT=str(self.second.pk))
         self.assertEqual(self.client.get("/api/books/").json(), [])
         self.assertEqual(self.client.get(f"{prefix}/download/").status_code, 404)
         self.assertEqual(signer.call_count, 3)

@@ -1,7 +1,7 @@
 import type { ReadingPosition } from "./positions";
 import type { Preferences } from "./preferences";
 
-export interface Account { id: number; email: string; name: string; photo: string | null; hasPassword: boolean }
+export interface Account { id: number; username: string; email: string; name: string; photo: string | null; hasPassword: boolean }
 export type ReadingStatus = "new" | "reading" | "finished";
 export interface BookDetails {
   title: string;
@@ -26,26 +26,60 @@ export class ApiError extends Error {
   }
 }
 
+// Only packaged builds set an API origin. Browser builds keep same-origin CSRF.
+const origin = import.meta.env.VITE_APP_API_ORIGIN || "";
+if (origin && (new URL(origin).origin !== origin || !origin.startsWith("https://"))) {
+  throw new Error("VITE_APP_API_ORIGIN must be an HTTPS origin.");
+}
+const client = origin ? "app" : "browser";
+let token: string | undefined;
+let owner: number | undefined;
+
+export function bindAccount(account: Account | null) {
+  owner = account?.id;
+}
+
+function credentials(): RequestInit & { headers: Headers } {
+  const headers = new Headers();
+  if (owner) headers.set("X-RSVP-Account", String(owner));
+  if (origin && token) headers.set("X-Session-Token", token);
+  return { headers, credentials: origin ? "omit" : "same-origin", cache: "no-store", redirect: "error" };
+}
+
+export async function fetchPhoto(path: string) {
+  const response = await fetch(origin + path, credentials());
+  if (!response.ok) throw new Error("Profile photo unavailable.");
+  return response.blob();
+}
+
 async function request<T>(path: string, method = "GET", data?: unknown, accepted: number[] = []): Promise<T> {
-  const headers = new Headers({ Accept: "application/json" });
-  if (method !== "GET") {
+  const options = credentials();
+  const { headers } = options;
+  headers.set("Accept", "application/json");
+  if (!origin && method !== "GET") {
     const csrf = document.cookie.split("; ").find(value => value.startsWith("csrftoken="))?.slice(10);
     if (csrf) headers.set("X-CSRFToken", decodeURIComponent(csrf));
   }
   if (data !== undefined && !(data instanceof FormData)) headers.set("Content-Type", "application/json");
-  const response = await fetch("/api/" + path, {
-    method, headers, credentials: "same-origin", cache: "no-store",
+  const response = await fetch(origin + "/api/" + path, {
+    ...options, method,
     ...(data === undefined ? {} : { body: data instanceof FormData ? data : JSON.stringify(data) }),
   });
   const payload = await response.json().catch(() => ({}));
+  if (origin && path.startsWith("auth/")) {
+    if (response.status === 410 || (method === "DELETE" && response.status === 401)) token = undefined;
+    else if (payload.meta?.session_token) token = payload.meta.session_token;
+  }
   if (!response.ok && !accepted.includes(response.status)) throw new ApiError(response.status, payload);
   return payload as T;
 }
 
-const auth = "auth/browser/v1/auth/";
+const auth = `auth/${client}/v1/auth/`;
 type AuthFlow = { data?: { flows?: { id: string; is_pending?: boolean }[] } };
 export const api = {
-  session: () => request<{ account: Account | null }>("session/"),
+  session: () => request<{ account: Account | null; usernameSignup: boolean }>("session/"),
+  usernameAuth: (username: string, password: string, signup: boolean) =>
+    request(auth + (signup ? "signup" : "login"), "POST", { username, password }),
   startAuth: (email: string, signup: boolean, password?: string, name?: string) =>
     request(auth + (signup ? "signup" : "code/request"), "POST", { email, ...(signup ? { password, first_name: name } : {}) }, [401]),
   passwordSignIn: (email: string, password: string) => request<AuthFlow>(auth + "login", "POST", { email, password }, [401]),
@@ -55,7 +89,7 @@ export const api = {
   beginReset: (email: string) => request(auth + "password/request", "POST", { email }, [401]),
   resetPassword: (key: string, password: string) => request(auth + "password/reset", "POST", { key, password }, [401]),
   changePassword: (current_password: string, new_password: string) =>
-    request("auth/browser/v1/account/password/change", "POST", { current_password, new_password }),
+    request(`auth/${client}/v1/account/password/change`, "POST", { current_password, new_password }),
   reauthenticateCode: () => request(auth + "reauthenticate/code/request", "POST", undefined, [401]),
   confirmReauthentication: (code: string) => request(auth + "reauthenticate/code/confirm", "POST", { code }),
   profile: (data: FormData) => request<{ account: Account }>("profile/", "PATCH", data),

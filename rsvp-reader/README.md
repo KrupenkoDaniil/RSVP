@@ -1,6 +1,6 @@
 # RSVP Reader
 
-A web reader for reflowable EPUB 3 and qualifying PDFs. Open a book locally to browse and play it. Sign in with an email code to store books privately and sync your settings and reading position.
+A web reader for reflowable EPUB 3 and qualifying PDFs. Open a book locally to browse and play it. Sign in to store books privately and sync your settings and reading position.
 
 ## Run locally
 
@@ -22,7 +22,7 @@ npm ci
 npm run dev
 ```
 
-Open the Vite URL shown in the terminal. The Library saves imported books on this device automatically. Open the sample from an empty Library or at `/read`. Django prints local verification and sign-in codes to its terminal by default. For private sync when signed in, set the bucket and AWS credentials or configure an S3-compatible endpoint in `.env`. Add the actual Vite browser origin to that bucket's CORS rules. Use the same host name in the browser and in those rules, including the port.
+Open the Vite URL shown in the terminal. The Library saves imported books on this device automatically. Open the sample from an empty Library or at `/read`. With debug enabled, registration requires only a username and password and signs you in immediately. Choose **Existing email account** to access an older email account by code. Username-only accounts have no email recovery. Set `RSVP_USERNAME_SIGNUP=0` and restart Django to test verified-email registration and recovery. Production always uses verified email. Use separate development data because username-only accounts cannot sign in by email. Django prints local codes to its terminal by default. For private sync when signed in, set the bucket and AWS credentials or configure an S3-compatible endpoint in `.env`. Add the actual Vite browser origin to that bucket's CORS rules. Use the same host name in the browser and in those rules, including the port.
 
 ## Read a book
 
@@ -33,11 +33,17 @@ Open the Vite URL shown in the terminal. The Library saves imported books on thi
 - Select text to reveal the highlighter and note icons. Open **Highlights and notes** in the book rail and choose **All**, **Quotes**, or **Notes** to revisit or manage your annotations. Annotations are saved per book in the current browser. Reopening a local file in that browser restores your last reading position.
 - Use **Reader settings** to switch between ORP and centered text, change word size, or set adaptive timing. The playback dropdown also lets you pick a WPM preset.
 
+## Packaged client API
+
+Leave `VITE_APP_API_ORIGIN` unset for the website. For the future Android bundle, build from `web/` with `VITE_APP_API_ORIGIN=https://reader.example.com npm run build` using your deployment origin without a trailing slash. Set Django's `RSVP_APP_ORIGINS` to the exact WebView origin (for example `https://localhost`) and add that origin to the storage bucket's allowed origins for GET and PUT. Keep the website origin too. Do not add a wildcard.
+
+Packaged requests use allauth app sessions with an in-memory token. Relaunch requires sign-in until native secure persistence is available. The website retains same-origin cookies and CSRF. Both clients send the expected account ID in `X-RSVP-Account` on signed-in requests. The server requires it on private data writes. Pending progress survives restart in local storage and retries after the same account reconnects.
+
 ## Verify
 
 From the project directory, run `uv run --locked python server/manage.py test accounts library reading_state` and `uv run --locked python server/manage.py makemigrations --check --dry-run`. The tests use an in-memory database with the default SQLite configuration. If you opt into PostgreSQL, the role needs permission to create the test database.
 
-From `web/`, run `npm run build`, `npm test`, and `npx playwright install firefox chromium`. Install desktop Google Chrome for the Chrome project. Run `npm run test:e2e` to check the reading flows. To include the library flows, start Django with a disposable S3-compatible bucket whose CORS allows `http://127.0.0.1:4173`. Set `DJANGO_EMAIL_BACKEND=django.core.mail.backends.filebased.EmailBackend`, set `EMAIL_FILE_PATH` to an absolute mail directory, and set `RSVP_E2E_MAIL_DIR` to the same directory for Playwright. The integration run writes disposable accounts and books.
+From `web/`, run `npm run build`, `npm test`, and `npx playwright install firefox chromium`. Install desktop Google Chrome for the Chrome project. Run `npm run test:e2e` to check the reading flows. Use `RSVP_E2E_USERNAME=1` for the development signup and retry test with a disposable Django database. For the email-based library flows, set `RSVP_USERNAME_SIGNUP=0` on Django and start Django with a disposable S3-compatible bucket whose CORS allows `http://127.0.0.1:4173`. Set `DJANGO_EMAIL_BACKEND=django.core.mail.backends.filebased.EmailBackend`, set `EMAIL_FILE_PATH` to an absolute mail directory, and set `RSVP_E2E_MAIL_DIR` to the same directory for Playwright. The integration run writes disposable accounts and books.
 
 The EPUB and PDF fixtures can be recreated with `uv run --locked python tools/make_fixtures.py`.
 

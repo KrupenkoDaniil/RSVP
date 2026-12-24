@@ -60,13 +60,15 @@ For PDF, resolve section destinations from bookmarks or tagged headings. Check l
 | Book | Store owner, title, format, SHA-256, object key, and upload status in PostgreSQL. The library API lists available books, renames and deletes owned books, starts and confirms uploads, and issues short-lived download URLs after checking ownership. Verify the object and checksum before marking the upload available. Prevent overwrites at the storage layer so saved positions continue to refer to the same bytes. |
 | Preferences and progress | The settings API saves preferences per account. The progress API saves a reading position, completion state, and revision per account and book. An update compares the expected revision and increments it atomically. A stale request receives a conflict with the current saved position. |
 
-Keep the open book’s bytes and the latest unsaved position available to the active browser session. Save progress periodically and on playback transitions. Retry the latest pending save after reconnecting and show any conflict with a newer server position.
+Keep the open book’s bytes available to the active browser session. Save progress periodically and on playback transitions. Store each pending position with its base revision, account and book ID until acknowledged or resolved. Retry on reconnect and restore pending saves when the same account loads its library after a restart. If local storage is unavailable, retries last for the current session. A conflicting revision pauses retries until the reader chooses between positions.
+
+The [device library](../rsvp-reader/web/src/books/library.ts) stores imported and downloaded files separately for guests and each account. A signed-in session can reopen a device copy during an outage. A book held only on the server still needs a download. At startup the client checks the session online. If that check fails, it displays the guest library. Local highlights and notes belong to the same reader and book on this device.
 
 ## Web deployment
 
 Use one public HTTPS origin. Serve the Vite web app at `/` and route `/api/` to Django. Authenticate browser requests with a secure session cookie and CSRF protection. Use Vite’s API proxy during local development to preserve the same route layout.
 
-The browser transfers book files directly to private object storage using signed URLs. Limit the bucket’s browser CORS policy to the app origins and transfer operations it needs. The later Capacitor client uses the same API with an app session.
+The browser transfers book files directly to private object storage using signed URLs. Limit the bucket’s browser CORS policy to the app origins and transfer operations it needs. The packaged client uses the same API with an allauth app session and an explicit HTTPS server origin. Its token stays in memory. Django checks the client’s expected account against the authenticated user for private data writes. Development defaults to username and password signup. Release builds of the server retain verified email.
 
 ## Technology stack
 

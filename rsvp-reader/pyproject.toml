@@ -7,6 +7,7 @@ dependencies = [
     "dj-database-url>=3,<4",
     "django>=5.2,<5.3",
     "django-allauth[headless]>=65.14,<66",
+    "django-cors-headers>=4.9.0",
     "djangorestframework>=3.16,<4",
     "gunicorn>=23,<26; sys_platform != 'win32'",
     "pillow>=12,<13",

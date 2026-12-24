@@ -198,8 +198,10 @@ test("PDF tagged headings, source selection and column order", async ({ page }) 
   await expect(beat(page)).toHaveAttribute("aria-label", "Left");
   await expect.poll(() => highlighted(page)).toBe("Left column ends with harbor.");
   await page.getByRole("button", { name: "Play", exact: true }).click();
-  await expect(beat(page)).toHaveAttribute("aria-label", "harbor.");
-  await expect(beat(page)).toHaveAttribute("aria-label", "Right");
+  // Each word lasts 200 ms. Default assertion backoff can skip the entire word.
+  for (const word of ["harbor.", "Right"]) {
+    await expect.poll(() => beat(page).getAttribute("aria-label"), { intervals: [40] }).toBe(word);
+  }
   await expect.poll(() => centeringError(page)).toBeLessThan(3);
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await expect.poll(() => highlighted(page)).toBe("Right column opens here.");

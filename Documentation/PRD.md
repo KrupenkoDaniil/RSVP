@@ -21,6 +21,8 @@ Build a server-backed web reader for reflowable EPUB 3 and PDFs with usable sect
 - Pause or resume playback and move backward or forward by word or sentence.
 - Follow the current sentence in the book pane or browse independently. Jump back to the current playback position when needed.
 
+During development, debug servers default to immediate signup with just a username and password. Verified email remains the release requirement.
+
 The native Android release and TXT import are deferred.
 
 ## Acceptance
@@ -46,4 +48,6 @@ The native Android release and TXT import are deferred.
 
 ## Offline reading
 
-The web app opens online. An already-open session continues if the connection drops and retries its latest progress save on reconnect.
+The web app starts online. If the connection drops, the reader can continue the open book. When connectivity returns, the app retries the latest pending position. If another device has saved a different position in the meantime, the reader chooses which position to keep.
+
+Recovery of a pending position after restart and access to a private library while offline are separate capabilities. The first requires the same account to reconnect. [Reopening a private library offline](SHOULD-FIX.md#reading-and-local-data) is an open product decision.

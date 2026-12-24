@@ -47,3 +47,14 @@ Fixed mode at 240 WPM targets a 250 ms dwell. The browser check measured six suc
 - Public HTTPS under Gunicorn, real transactional SMTP delivery, and transfers against the production bucket with deployed CORS and its create-only policy.
 - End-to-end reading and playback cadence on a physical Android phone running Chrome.
 - The separate reading speed and comprehension pilot. Capacitor packaging and native Android device checks belong to the later Android release.
+
+## 24 December 2026 — Account and sync fixes
+
+Linux, Python 3.13.18, SQLite, Node 26.15.1 and Playwright mobile Chromium emulation. The browser test used disposable accounts and a local Django server. Run backend commands from `rsvp-reader/` and frontend commands from `web/`.
+
+- `.venv/bin/python server/manage.py test accounts library reading_state` passed 14 tests. `RSVP_USERNAME_SIGNUP=0 .venv/bin/python server/manage.py test accounts` also passed seven tests. These cover browser and app signup, app session revocation, stale account rejection and email flows.
+- `.venv/bin/python server/manage.py makemigrations --check --dry-run` detected no changes.
+- `npm run build` succeeded and `npm test` passed seven tests, including simulated restart and conflict recovery and app token handling.
+- `RSVP_E2E_USERNAME=1 npm run test:e2e -- --project=mobile-chromium --workers=1` passed 17 tests. Two email and storage integration scenarios were skipped. The development case holds the first upload while the second queues, returns simulated storage service failures and checks cross-tab logout. The PDF column test now polls every 40 ms after default polling missed a 200 ms word.
+
+Physical Android WebView, production CORS, SMTP and signed transfers remain unverified in this run. The app session token is memory-only.

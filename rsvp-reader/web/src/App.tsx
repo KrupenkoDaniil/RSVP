@@ -1,9 +1,9 @@
 import { BookOpen, Columns2, FolderOpen, LibraryBig, PanelTop, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
-import { Account as AccountPage } from "./Account";
+import { Account as AccountPage, ProfilePhoto } from "./Account";
 import { clearAnnotations } from "./annotations";
-import { api } from "./api";
+import { api, bindAccount } from "./api";
 import type { Account, LibraryBook, SavedProgress } from "./api";
 import { errorMessage, SignIn } from "./Auth";
 import { clearActivity, deviceBooks, readActivity, recordActivity, writeDeviceBook } from "./books/library";
@@ -45,6 +45,7 @@ function shelfBooks(local: DeviceBook[], remote: LibraryBook[], scope: string) {
 export default function App() {
   const [path, setPath] = useState(browserPath);
   const [account, setAccount] = useState<Account | null>(null);
+  const [usernameSignup, setUsernameSignup] = useState(false);
   const [accountReady, setAccountReady] = useState(false);
   const [readyScope, setReadyScope] = useState<string>();
   const [preferences, setPreferences] = useState(localPreferences);
@@ -145,6 +146,7 @@ export default function App() {
   function setIdentity(next: Account | null) {
     const previous = currentAccount.current;
     currentAccount.current = next;
+    bindAccount(next);
     setAccount(next);
     if (previous?.id === next?.id) return;
     openOperation.current++;
@@ -168,7 +170,19 @@ export default function App() {
 
   useEffect(() => {
     let mounted = true;
-    void api.session().then(result => { if (mounted) setIdentity(result.account); })
+    const changed = (event: StorageEvent) => {
+      if (event.key === "rsvp-session-change") {
+        openedRef.current?.session.pause();
+        window.location.reload();
+      }
+    };
+    window.addEventListener("storage", changed);
+    void api.session().then(result => {
+      if (mounted) {
+        setUsernameSignup(result.usernameSignup);
+        setIdentity(result.account);
+      }
+    })
       .catch(() => undefined).finally(() => { if (mounted) setAccountReady(true); });
     if (window.location.pathname === "/") {
       history.replaceState(null, "", "/library");
@@ -178,6 +192,7 @@ export default function App() {
     window.addEventListener("popstate", pop);
     return () => {
       mounted = false;
+      window.removeEventListener("storage", changed);
       openOperation.current++;
       window.removeEventListener("popstate", pop);
       openedRef.current?.session.pause();
@@ -217,6 +232,16 @@ export default function App() {
       if (cloud.status === "fulfilled") setRemote(cloud.value);
       else setLibraryStatus("The synced library is unavailable. Books saved on this device are still listed.");
       if (device.status === "rejected" && !owner) setLibraryStatus("The device library is unavailable.");
+      if (owner) {
+        const ids = new Set(list.map(book => book.remoteId));
+        if (cloud.status === "fulfilled") cloud.value.forEach(book => ids.add(book.id));
+        for (const id of ids) {
+          if (!id) continue;
+          const sync = syncFor(id, unsynced);
+          if (sync.hasPending) void sync.flush();
+          else syncs.current.delete(id);
+        }
+      }
       setReadyScope(scope);
       void flushUploads();
     });
@@ -300,7 +325,7 @@ export default function App() {
   function syncFor(id: string, saved: SavedProgress) {
     const previous = syncs.current.get(id);
     if (previous) { previous.refresh(saved); return previous; }
-    const sync = new ProgressSync(id, saved, conflict => {
+    const sync = new ProgressSync(currentAccount.current!.id, id, saved, conflict => {
       setConflicts(current => {
         const next = { ...current };
         if (conflict) next[id] = conflict;
@@ -341,22 +366,22 @@ export default function App() {
     }
   }
 
-  async function flushUploads() {
+  async function flushUploads(attempted = new Set<string>()) {
     const owner = currentAccount.current?.id;
     if (!owner || !navigator.onLine || uploads.current.size) return;
-    const book = localRef.current.find(entry => entry.scope === String(owner) && !entry.remoteId && !edits.current.has(entry.sha256));
+    const book = localRef.current.find(entry => entry.scope === String(owner) && !entry.remoteId &&
+      !edits.current.has(entry.sha256) && !attempted.has(entry.sha256));
     if (!book) return;
     uploads.current.add(book.sha256);
     setSyncing(new Set(uploads.current));
-    let savedBook = false;
+    attempted.add(book.sha256);
     try {
       const item = await api.upload(book.file, book);
       if (currentAccount.current?.id !== owner) return;
       const linked = { ...book, remoteId: item.id, title: item.title };
       updateRemote(item);
       replaceLocal(linked);
-      savedBook = true;
-      setLibraryStatus("");
+      if (attempted.size === 1) setLibraryStatus("");
       void writeDeviceBook(linked).catch(() => undefined);
       const saved = await api.progress(item.id).catch(() => unsynced);
       if (currentAccount.current?.id !== owner) return;
@@ -379,7 +404,7 @@ export default function App() {
     } finally {
       uploads.current.delete(book.sha256);
       setSyncing(new Set(uploads.current));
-      if (savedBook) void flushUploads();
+      if (currentAccount.current?.id === owner) void flushUploads(attempted);
     }
   }
 
@@ -488,11 +513,19 @@ export default function App() {
       `${page === "account" ? "Account" : "Library"} | RSVP Reader`;
   }, [page, readerOpen]);
 
+  function sessionChanged(next: Account | null) {
+    setIdentity(next);
+    if (!import.meta.env.VITE_APP_API_ORIGIN) {
+      try { localStorage.setItem("rsvp-session-change", crypto.randomUUID()); }
+      catch { /* The API also checks the tab owner on each request. */ }
+    }
+  }
+
   async function signOut() {
     openedRef.current?.session.pause();
     await Promise.all([...syncs.current.values()].map(sync => sync.flush()));
     await api.signOut();
-    setIdentity(null);
+    sessionChanged(null);
   }
 
   async function editBook(item: ShelfBook, title?: string) {
@@ -520,7 +553,7 @@ export default function App() {
       if (item.remoteId) {
         await api.deleteBook(item.remoteId);
         shelfRevision.current++;
-        syncs.current.get(item.remoteId)?.close();
+        syncs.current.get(item.remoteId)?.discard();
         syncs.current.delete(item.remoteId);
         if (scopeFor(currentAccount.current) === owner) setRemote(books => books.filter(book => book.id !== item.remoteId));
       }
@@ -568,7 +601,7 @@ export default function App() {
         <a href={readerHref} aria-current={page === "reader" ? "page" : undefined} onClick={follow}>
           <BookOpen size={17} aria-hidden="true" />Reader</a>
         <a href="/account" aria-current={page === "account" ? "page" : undefined} onClick={follow}>
-          {account?.photo ? <img src={account.photo} alt="" /> : <UserRound size={17} aria-hidden="true" />}Account</a>
+          {account?.photo ? <ProfilePhoto key={account.id} path={account.photo} alt="" /> : <UserRound size={17} aria-hidden="true" />}Account</a>
       </nav>
     </header>
     <input className="sr-only" tabIndex={-1} ref={filePicker} type="file" aria-label="Choose an EPUB or PDF"
@@ -589,7 +622,7 @@ export default function App() {
       status={libraryStatus} importing={Boolean(busy) || readyScope !== scope} syncing={syncing} openFile={openFile}
       follow={follow} rename={(item, title) => editBook(item, title)} remove={item => editBook(item)} />}
     {page === "account" && (account ? <AccountPage key={account.id} account={account} change={setIdentity} signOut={signOut} /> :
-      accountReady ? <SignIn signedIn={setIdentity} /> : <main className="empty-workspace" role="status">Checking your account…</main>)}
+      accountReady ? <SignIn signedIn={sessionChanged} usernameSignup={usernameSignup} /> : <main className="empty-workspace" role="status">Checking your account…</main>)}
     {page === "reader" && (readerOpen ? <Reader key={readerOpen.session.instance} session={readerOpen.session}
       preferences={preferences} change={change} annotationScope={scope} showAnnotations={showAnnotations} /> :
       <main id="reading-workspace" className="empty-workspace">
