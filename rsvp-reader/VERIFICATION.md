@@ -58,3 +58,9 @@ Linux, Python 3.13.18, SQLite, Node 26.15.1 and Playwright mobile Chromium emula
 - `RSVP_E2E_USERNAME=1 npm run test:e2e -- --project=mobile-chromium --workers=1` passed 17 tests. Two email and storage integration scenarios were skipped. The development case holds the first upload while the second queues, returns simulated storage service failures and checks cross-tab logout. The PDF column test now polls every 40 ms after default polling missed a 200 ms word.
 
 Physical Android WebView, production CORS, SMTP and signed transfers remain unverified in this run. The app session token is memory-only.
+
+## 29 December 2026 — Draft reading format examples
+
+From the repository root, `rsvp-reader/.venv/bin/python Documentation/examples/harbor/check.py` passed on Linux with Python 3.13.18. It checked two ZIP archives against their source fingerprint and entry checksums, three private snapshots, three saved positions and six formatted ranges. The fixtures cover a selection spanning compressed groups, UTF-16 offsets after an emoji, and a corrected copy whose repeated passage requires reader review.
+
+This checks the [draft fixtures](../Documentation/FILE-FORMATS.md#worked-example--the-same-source-converted-twice). The app does not yet produce or read these files. Production validation, conversion fidelity, selective retrieval, sync and Android behavior remain open.

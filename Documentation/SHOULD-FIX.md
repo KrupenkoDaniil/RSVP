@@ -4,7 +4,7 @@ These are findings 5–13 from the repository audit. The original numbers are st
 
 ## Reading and local data
 
-- [ ] **5. Reopen a signed-in library offline.** [App.tsx](../rsvp-reader/web/src/App.tsx) falls back to guest storage when startup cannot reach Django. Define when an offline account is authorized, how it is locked, and what logout clears. Test a cold launch in airplane mode, then verify that signing out prevents access to the previous account's books. Pending progress recovery alone does not grant offline access.
+- [ ] **5. Reopen a private library offline in the packaged Android app.** Implement the [Android account access policy](PRD.md#android-account-access). Test a cold launch in airplane mode, session expiry, switching accounts and clearing synced files on sign-out. Verify that only the owner can recover pending edits. The [web reader](PRD.md#web-mvp) starts online and retries pending progress on reconnect.
 - [ ] **6. Reduce peak PDF import memory.** [open.ts](../rsvp-reader/web/src/books/open.ts) loads the file and [pdf.ts](../rsvp-reader/web/src/books/pdf.ts) copies it before parsing. Measure a near-limit 100 MiB PDF on the lowest supported phone. Check whether hashing can finish before transferring the original buffer. Keep checksum verification, full-page validation and rejection fixtures intact. Compare peak memory and import time before and after.
 - [ ] **10. Preserve notes edited in different tabs.** [annotations.tsx](../rsvp-reader/web/src/annotations.tsx) writes a whole list from each tab's snapshot. Merge edits against current storage and refresh other tabs. Create distinct notes in two tabs, edit and delete one, then reload both and verify the unrelated note survives.
 

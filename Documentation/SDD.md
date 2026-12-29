@@ -46,6 +46,36 @@ The [stacked prototype](ui-prototypes/stacked.html) and [side-by-side prototype]
 
 ## Document model and reading positions
 
+### Planned unified format
+
+The [file format draft](FILE-FORMATS.md) defines the reading copy archive and the private reading data snapshot. Use the same [example files](examples/harbor/) to check both clients and the server.
+
+The original file identifies the edition. Record the identity of the specific reading copy for each saved position and annotation range in `reading-data.json`. Reconverting the same source can shift block numbers or offsets. A bookmark may point to the corrected copy while an unresolved note still refers to the previous one. Keep both references valid independently and [resolve uncertain matches](ADR-004-reading-copies-and-annotations.md#loading-and-reconversion) before releasing the earlier copy.
+
+Keep footnote references in the selectable text with a link to their target and exclude their markers from continuous playback. Display a tapped footnote in place. For separate caption, footnote and table playback, retain the main bookmark and stop at the selected end. Preserve row and cell boundaries for quotation display and traverse unambiguous grids in row order.
+
+Keep the formula’s location and formatting in the reading copy. Decide whether inline math fits a single frame using the current display and word size. Present a fitting expression as one playback item. Render oversized inline expressions and standalone equations only in the book pane. These elements participate in reading order even when continuous playback skips them.
+
+**Pause at formulas** defaults to off. When enabled, continuous playback pauses once at the first book-pane-only formula in a consecutive group and displays **Paused at formula**. If **Follow text** is on, bring the first equation into view. Otherwise leave the viewport where it is and make **Jump to current word** target the equation. On reopen, restore that pause. **Play** skips the remaining equations in the group and continues from the next playable word or finishes the book if none remains. Manual word and sentence stepping bypasses formula pauses. Labels inside a diagram belong to the diagram and never create playback stops.
+
+Assign each selectable text block a number in one book-wide sequence. Include headings, paragraphs, list items, captions, footnotes and selectable table text. Keep a paragraph together when it spans printed pages. Chapter navigation points to the first block in the chapter. Index optional source page references by their starting positions, including those inside a paragraph. Screen layout and compressed group boundaries leave these positions intact.
+
+Within a reading copy, a text position is a block number and a zero-based UTF-16 offset into the block’s logical text. Save the current word’s start as the automatic bookmark during ordinary playback. A formula pause records the specific formula so the reader can restore it even on a wider screen. Compute word indices for playback when needed.
+
+Store inline formatting as ranges over the block text. Preserve reliably identified italics, bold, superscripts, subscripts, links and code. Copy the formatting that intersects the selected passage into the quotation, clipping it at the selection edges and adjusting offsets to the saved text. Both clients can render an expanded quotation directly from the reading data file.
+
+In `reading-data.json`, each highlight or note has independent start and end positions and the complete selected text. Include the start and exclude the end. For example, offsets 4 and 9 select `train` in `The train arrived.`. An end offset can equal the block’s text length. Validate both endpoints at grapheme boundaries so a selection cannot split an emoji or separate a combining mark from its letter.
+
+For a selection spanning paragraphs, take the suffix of the first paragraph, each complete intervening paragraph and the prefix of the last. Join them with `\n\n`. Screen wraps and printed page breaks within a paragraph add no separator. Omit illustrations and diagrams and retain any selected caption text. Preserve selected equations at their positions in the quotation. For an image-based equation, include its image in `reading-data.json` so the expanded quotation works with the chapter unavailable. Labels embedded in diagrams stay with the diagram.
+
+Only an exact match of both endpoints identifies the same selection for a reader within a reading copy. Preserve distinct IDs for overlapping selections. See [ADR 004](ADR-004-reading-copies-and-annotations.md#reading-order-and-playback).
+
+Draw longer annotations first and shorter ones last. For equal lengths, draw the later start first so the earlier start sits on top. Compare entire selections across blocks even when only part of the text is visible. Annotation type and edit time have no effect on layering. During sync, if devices independently create a note and a highlight at identical endpoints, preserve the note.
+
+Follow links before checking for an annotation. Otherwise, select the top annotation at the tapped text position and retain that position for **Play from here**. Resolve the sentence or paragraph around the tap using the reader’s selection setting. Keep every annotation independently accessible in **Highlights and notes**, including fully covered ranges and ranges consisting entirely of link text.
+
+### Current source adapters
+
 Each adapter maps logical reading text to the displayed source. Use that mapping to start RSVP at the selected text and return from the current RSVP word to the book. A saved position must resolve when the book reopens on another device.
 
 Save a shared reading position with the file’s SHA-256 hash, an EPUB spine item or PDF page, a UTF-16 offset into normalized logical text, and the mapping version. Keep format-specific anchors such as EPUB CFIs and PDF text-layer anchors inside their adapters. Each adapter translates between those anchors and the shared position.
@@ -63,6 +93,20 @@ For PDF, resolve section destinations from bookmarks or tagged headings. Check l
 Keep the open book’s bytes available to the active browser session. Save progress periodically and on playback transitions. Store each pending position with its base revision, account and book ID until acknowledged or resolved. Retry on reconnect and restore pending saves when the same account loads its library after a restart. If local storage is unavailable, retries last for the current session. A conflicting revision pauses retries until the reader chooses between positions.
 
 The [device library](../rsvp-reader/web/src/books/library.ts) stores imported and downloaded files separately for guests and each account. A signed-in session can reopen a device copy during an outage. A book held only on the server still needs a download. At startup the client checks the session online. If that check fails, it displays the guest library. Local highlights and notes belong to the same reader and book on this device.
+
+### Planned account sync
+
+Separate [Android offline access](PRD.md#android-account-access) from permission to call the server. Across restarts, the active account can reopen verified downloads and completed local imports awaiting upload, regardless of the phone’s screen-lock setting. On reconnect, check the session before replaying edits. An explicit authentication rejection locks local access until the owner signs in again. A network failure leaves offline access intact. Account switching locks the previous library.
+
+Explicit sign-out takes effect locally immediately. Clear device copies and synced data. Retain the owning account’s pending edits and complete imports awaiting upload. If offline, remember the sign-out across restarts and end the previous server session on reconnect. Scope this request to the previous session so a delayed retry cannot sign out a new session. Require a fresh sign-in by the owner before restoring pending work.
+
+Check for [account book deletions](ADR-004-reading-copies-and-annotations.md#deleting-a-book-from-the-account) before retrying queued changes for a book. A confirmed deletion supersedes pending writes for that library entry on every device. Discard those writes and local copies silently. A failed connection or expired session cannot establish deletion.
+
+Keep each successful signed-in conversion available locally until the server verifies its upload. For [Android downloads](ADR-004-reading-copies-and-annotations.md#automatic-sync-for-android-downloads), sync reading data in both directions independently of book transfers. Persist each edit locally before sending it. Merge incoming records with pending changes for the same owner. Verify each reusable asset or block group against the current manifest and verify the assembled reading copy before switching to it.
+
+Under [ADR 004](ADR-004-reading-copies-and-annotations.md#files-and-ownership), the server stores the reading copy privately and maintains a separate `reading-data.json` for each account and book. Online clients request reading data from the server. Android makes the local file accessible offline only alongside a verified, complete book download for the same account. Removing that download clears both local files.
+
+Sync signed-in edits automatically. Keep each pending edit until the server acknowledges it, the owning account deletes the book, or the reader explicitly [discards it when removing an Android download](ADR-004-reading-copies-and-annotations.md#removing-an-android-download). Clear queued writes for that account and book together with both local files. Resolve concurrent edits to a single note by keeping only its newest version. Guest sessions use temporary storage isolated by tab and never enter the account sync queue. A failed session check cannot turn pending account writes into guest data.
 
 ## Web deployment
 

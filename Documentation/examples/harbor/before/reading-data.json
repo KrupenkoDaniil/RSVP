@@ -1,0 +1,67 @@
+{
+  "format": "rsvp-reading-data",
+  "version": 1,
+  "bookId": "ec2274d8-405f-407c-9b2e-3d7eae68c145",
+  "sourceSha256": "07d1f16cbd484f871006520b101d8527f8ad7ca05bf55a10eb75e1c257987052",
+  "currentCopySha256": "340e5c6e32c9afc5e6340868e50597e65d740ad0310612a13c2a8962625a8daf",
+  "revision": 5,
+  "progress": {
+    "revision": 2,
+    "finished": false,
+    "position": {
+      "kind": "word",
+      "copySha256": "340e5c6e32c9afc5e6340868e50597e65d740ad0310612a13c2a8962625a8daf",
+      "block": 3,
+      "offset": 5,
+      "placement": "verified"
+    }
+  },
+  "annotations": [
+    {
+      "id": "a00149d9-b9b1-42f0-b3ec-45646a94d26a",
+      "kind": "note",
+      "copySha256": "340e5c6e32c9afc5e6340868e50597e65d740ad0310612a13c2a8962625a8daf",
+      "start": {
+        "block": 1,
+        "offset": 7
+      },
+      "end": {
+        "block": 2,
+        "offset": 6
+      },
+      "quote": {
+        "text": "train arrived.\n\nAt the",
+        "spans": [
+          {
+            "kind": "bold",
+            "start": 0,
+            "end": 5
+          }
+        ]
+      },
+      "updatedAt": "2026-12-01T10:00:00.000Z",
+      "placement": "verified",
+      "comment": "Notice the change of scene."
+    },
+    {
+      "id": "89111a67-aa31-4ea3-b409-76caabdf0d52",
+      "kind": "highlight",
+      "copySha256": "340e5c6e32c9afc5e6340868e50597e65d740ad0310612a13c2a8962625a8daf",
+      "start": {
+        "block": 3,
+        "offset": 0
+      },
+      "end": {
+        "block": 3,
+        "offset": 10
+      },
+      "quote": {
+        "text": "Wait here.",
+        "spans": []
+      },
+      "updatedAt": "2026-12-01T10:00:00.000Z",
+      "placement": "verified"
+    }
+  ],
+  "deletions": []
+}
