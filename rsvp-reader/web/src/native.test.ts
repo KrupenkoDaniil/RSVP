@@ -92,3 +92,19 @@ it("keeps the authenticated owner after password rotation and offline restart", 
   expect((await restarted.bootstrap()).account).toMatchObject({ id: 7, hasPassword: true });
   expect(fetch.mock.calls[3][1].headers.get("X-Session-Token")).toBe("new");
 });
+
+it("restores the edited profile on offline restart", async () => {
+  vi.resetModules();
+  vi.stubEnv("VITE_APP_API_ORIGIN", "https://profile.example");
+  vi.stubGlobal("navigator", { onLine: false });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ meta: { session_token: "login" } }))
+    .mockResolvedValueOnce(Response.json({ account: { id: 5, name: "Old" } }))
+    .mockResolvedValueOnce(Response.json({ account: { id: 5, name: "New" } }))
+    .mockRejectedValueOnce(new TypeError("offline")));
+  const { api, bindAccount } = await import("./api");
+  await api.usernameAuth("reader", "pass", false);
+  bindAccount((await api.session()).account);
+  await api.profile(new FormData());
+  vi.resetModules();
+  expect((await (await import("./api")).api.bootstrap()).account?.name).toBe("New");
+});

@@ -154,7 +154,16 @@ export const api = {
     request(`auth/${client}/v1/account/password/change`, "POST", { current_password, new_password }),
   reauthenticateCode: () => request(auth + "reauthenticate/code/request", "POST", undefined, [401]),
   confirmReauthentication: (code: string) => request(auth + "reauthenticate/code/confirm", "POST", { code }),
-  profile: (data: FormData) => request<{ account: Account }>("profile/", "PATCH", data),
+  async profile(data: FormData) {
+    const sent = token;
+    const result = await request<{ account: Account }>("profile/", "PATCH", data);
+    if (packaged) {
+      if (!sent || sent !== token || owner?.id !== result.account.id) throw new Error("Account changed.");
+      await persist({ token: sent, account: result.account });
+      if (sent !== token) throw new Error("Account changed.");
+    }
+    return result;
+  },
   async signOut() {
     if (!packaged) return request(auth + "session", "DELETE", undefined, [401]);
     const previous = token;

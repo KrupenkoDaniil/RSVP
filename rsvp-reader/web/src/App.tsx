@@ -25,6 +25,11 @@ const browserPath = () => window.location.pathname + window.location.search;
 const bookPath = (sha256: string) => `/read/${sha256}`;
 const unsynced = { position: null, revision: 0, finished: false };
 
+// A same-hash server listing does not link an offline import until progress is queued.
+function readingId(item: ShelfBook) {
+  return packaged && item.local ? item.local.remoteId : item.remoteId;
+}
+
 function shelfBooks(local: DeviceBook[], remote: LibraryBook[], scope: string) {
   const entries = new Map<string, ShelfBook>();
   for (const book of local) entries.set(book.sha256, {
@@ -449,7 +454,7 @@ export default function App() {
       const item: DeviceBook = {
         scope: owner, sha256: document.sha256, format: document.format,
         title: existing?.title ?? document.title, author: existing?.author ?? document.author,
-        remoteId: existing?.remoteId, file,
+        remoteId: existing && readingId(existing), file,
       };
       let deviceError = false;
       try { await writeDeviceBook(item); }
@@ -483,6 +488,7 @@ export default function App() {
   }
 
   async function reopen(item: ShelfBook) {
+    const linked = readingId(item);
     const operation = ++openOperation.current;
     setBusy("Opening your book…");
     setNotice("");
@@ -490,18 +496,19 @@ export default function App() {
     try {
       const [file, saved] = await Promise.all([
         item.local ? Promise.resolve(item.local.file) : api.download(item.remoteId!),
-        item.remoteId && navigator.onLine ? api.progress(item.remoteId).catch(() => undefined) : undefined,
+        linked && navigator.onLine ? api.progress(linked).catch(() => undefined) : undefined,
       ]);
       document = await openBook(file, `book.${item.format}`);
       if (operation !== openOperation.current) return;
       if (document.sha256 !== item.sha256) throw new Error("The saved file does not match this book.");
-      const sync = item.remoteId ? syncFor(item.remoteId, saved ?? unsynced) : undefined;
+      const remoteId = linked ?? localRef.current.find(book => book.sha256 === item.sha256)?.remoteId;
+      const sync = remoteId ? syncFor(remoteId, saved ?? unsynced) : undefined;
       const initial = sync?.latest ?? readActivity(scope, item.sha256)?.position;
       if (initial && !resolves(initial, document.sha256, document.units)) {
         setNotice("The saved position is unavailable for this version of the book.");
       }
       document.title = item.title;
-      const value = { scope, remoteId: item.remoteId, session: reader(document, initial) };
+      const value = { scope, remoteId, session: reader(document, initial) };
       setCurrent(value);
       document = undefined;
       rememberOpen(value, saved?.finished);
