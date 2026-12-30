@@ -17,27 +17,30 @@ export function copyView(copy: Copy, data: ReturnType<typeof readSnapshot>) {
   }
   const html = document.createElement("div");
   const tags = { bold: "strong", italic: "em", code: "code", sub: "sub", sup: "sup", link: "a", footnoteRef: "a", math: "span" };
+  function image(asset: string, alt: string) {
+    const img = document.createElement("img");
+    img.alt = alt;
+    img.dataset.bookImage = asset;
+    return img;
+  }
   for (const b of blocks) {
     const node = document.createElement(b.level ? "h" + b.level : "p");
-    if (b.asset) {
-      const image = document.createElement("img");
-      image.alt = b.alt ?? b.kind;
-      image.dataset.bookImage = b.asset;
-      node.append(image);
-    }
+    if (b.asset) node.append(image(b.asset, b.alt ?? b.kind));
     const cuts = new Set([0, b.text.length, ...b.figures.map(f => f.offset), ...b.spans.flatMap(s => [s.start, s.end])]);
     const ordered = [...cuts].sort((a, b) => a - b);
     for (const [index, start] of ordered.entries()) {
       for (const f of b.figures.filter(f => f.offset === start)) {
-        const image = document.createElement("img");
-        image.alt = f.alt;
-        image.dataset.bookImage = f.asset;
-        node.append(image);
+        node.append(image(f.asset, f.alt));
       }
       if (start === b.text.length) break;
       const end = ordered[index + 1];
       let parent = node;
+      let replaced = false;
       for (const s of b.spans.filter(s => s.start <= start && s.end >= end)) {
+        if (s.asset) {
+          if (s.start === start) parent.append(image(s.asset, s.alt ?? b.text.slice(s.start, s.end)));
+          replaced = true;
+        }
         const style = document.createElement(tags[s.kind]);
         if (s.target) {
           style.setAttribute("href", "#");
@@ -54,6 +57,7 @@ export function copyView(copy: Copy, data: ReturnType<typeof readSnapshot>) {
       const span = document.createElement("span");
       span.dataset.source = String(unit.blocks[b.id].start + start);
       span.dataset.length = String(end - start);
+      if (replaced) span.className = "sr-only";
       span.textContent = b.text.slice(start, end);
       parent.append(span);
     }
