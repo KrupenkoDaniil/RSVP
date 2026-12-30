@@ -1,4 +1,4 @@
-import { origin, packaged, localOnly, restore, persist, queueLogout, revokeSessions } from "./native";
+import { origin, packaged, localOnly, finishLogout, restore, persist, queueLogout, revokeSessions } from "./native";
 import type { ReadingPosition } from "./positions";
 import type { Preferences } from "./preferences";
 
@@ -95,6 +95,7 @@ const auth = `auth/${client}/v1/auth/`;
 type AuthFlow = { data?: { flows?: { id: string; is_pending?: boolean }[] } };
 async function session(previous = owner?.id) {
   if (localOnly) return { account: null, usernameSignup: false };
+  if (packaged) await finishLogout();
   const sent = token;
   const result = await request<{ account: Account | null; usernameSignup: boolean }>("session/").catch(error => {
     if (packaged && previous && error instanceof ApiError && [401, 403, 410].includes(error.status)) {
@@ -173,7 +174,7 @@ export const api = {
     const previous = token;
     token = undefined;
     try {
-      if (previous) await queueLogout(previous);
+      await queueLogout(previous, owner);
     } catch (error) {
       token = previous;
       throw error;

@@ -128,3 +128,28 @@ it("rejects a password change returned after Android sign-out", async () => {
   await expect(change).rejects.toThrow("Account changed");
   expect(await (await import("./native")).restore()).toBeNull();
 });
+
+it("retries interrupted download removal on restart independently of revocation", async () => {
+  vi.resetModules();
+  vi.stubEnv("VITE_APP_API_ORIGIN", "https://cleanup.example");
+  vi.stubGlobal("navigator", { onLine: false });
+  const library = await import("./books/library");
+  vi.spyOn(library, "deviceBooks").mockRejectedValueOnce(new Error("busy"));
+  const native = await import("./native");
+  await native.queueLogout("old", { id: 4, username: "r", email: "", photo: null, name: "", hasPassword: true });
+  await expect(native.finishLogout()).rejects.toThrow("busy");
+  vi.resetModules();
+  const restarted = await import("./books/library");
+  const book = { scope: "https://cleanup.example:4", title: "Book", author: "", format: "pdf" as const, file: new Blob() };
+  const linked = { ...book, sha256: "linked", remoteId: "id" };
+  vi.spyOn(restarted, "deviceBooks").mockResolvedValue([linked, { ...book, sha256: "pending" }]);
+  const write = vi.spyOn(restarted, "writeDeviceBook").mockResolvedValue();
+  vi.stubGlobal("localStorage", {});
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ account: null })));
+  const { api } = await import("./api");
+  await api.bootstrap();
+  expect(write.mock.calls).toEqual([[linked, true]]);
+  expect(storage.get("session:https://cleanup.example")).toMatchObject({ login: null, revoked: ["old"] });
+  await api.session();
+  expect(write).toHaveBeenCalledTimes(1);
+});

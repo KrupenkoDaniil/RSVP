@@ -1,6 +1,7 @@
 import { Capacitor } from "@capacitor/core";
 import { App } from "@capacitor/app";
 import { SecureStorage } from "@aparajita/capacitor-secure-storage";
+import { clearSyncedActivity, deviceBooks, writeDeviceBook } from "./books/library";
 import type { Account } from "./api";
 
 export const android = Capacitor.getPlatform() === "android";
@@ -13,7 +14,7 @@ export function scopeFor(account: Pick<Account, "id"> | null) {
 }
 type Login = { token: string; account?: Account };
 const key = "session:" + origin;
-type State = { login: Login | null; revoked: string[] };
+type State = { login: Login | null; revoked: string[]; cleanup?: string };
 let state: State = { login: null, revoked: [] };
 let writing = Promise.resolve();
 
@@ -37,8 +38,26 @@ export async function persist(login: Login | null) {
   if (packaged) await update(current => ({ ...current, login }));
 }
 
-export function queueLogout(token: string) {
-  return update(current => ({ login: null, revoked: [...current.revoked, token] }));
+export function queueLogout(token: string | undefined, owner: Account | null) {
+  return update(current => ({
+    login: null, revoked: token ? [...current.revoked, token] : current.revoked,
+    cleanup: owner ? scopeFor(owner) : current.cleanup,
+  }));
+}
+
+let cleaning: Promise<void> | undefined;
+export async function finishLogout() {
+  const scope = state.cleanup;
+  if (!scope) return;
+  cleaning ??= removeDownloads(scope).finally(() => { cleaning = undefined; });
+  await cleaning;
+}
+
+async function removeDownloads(scope: string) {
+  const books = await deviceBooks(scope);
+  clearSyncedActivity(scope, books);
+  await Promise.all(books.filter(book => book.remoteId).map(book => writeDeviceBook(book, true)));
+  await update(current => ({ ...current, cleanup: undefined }));
 }
 
 let revoking = false;

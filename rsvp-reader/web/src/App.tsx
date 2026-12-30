@@ -3,11 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { Account as AccountPage, ProfilePhoto } from "./Account";
 import { clearAnnotations } from "./annotations";
-import { listenAndroid, localOnly, packaged, revokeSessions, scopeFor } from "./native";
+import { finishLogout, listenAndroid, localOnly, packaged, revokeSessions, scopeFor } from "./native";
 import { api, bindAccount } from "./api";
 import type { Account, LibraryBook, SavedProgress } from "./api";
 import { errorMessage, SignIn } from "./Auth";
-import { clearActivity, clearSyncedActivity, deviceBooks, readActivity, recordActivity, writeDeviceBook } from "./books/library";
+import { clearActivity, deviceBooks, readActivity, recordActivity, writeDeviceBook } from "./books/library";
 import type { DeviceBook, ShelfBook } from "./books/library";
 import { openBook } from "./books/open";
 import type { Book } from "./books/open";
@@ -558,15 +558,11 @@ export default function App() {
   async function signOut() {
     openedRef.current?.session.pause();
     if (!packaged) await Promise.all([...syncs.current.values()].map(sync => sync.flush()));
-    const outgoing = scopeFor(currentAccount.current);
     await api.signOut();
     sessionChanged(null);
-    if (packaged) {
-      const books = await deviceBooks(outgoing);
-      clearSyncedActivity(outgoing, books);
-      const downloads = books.filter(book => book.remoteId);
-      await Promise.all(downloads.map(book => writeDeviceBook(book, true)));
-    }
+    if (packaged) await finishLogout().catch(() => {
+      setNotice("Signed out. Download removal will retry on restart or before sign-in.");
+    });
   }
 
   async function editBook(item: ShelfBook, title?: string) {
