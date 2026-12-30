@@ -49,6 +49,10 @@ function resolve(blocks: CopyBlock[], at: Point) {
   return target;
 }
 
+export function continuous(b: CopyBlock) {
+  return b.linear !== false && ["paragraph", "listItem", "heading"].includes(b.kind);
+}
+
 export interface RecordIdentity {
   bookId: string;
   sourceSha256: string;
@@ -93,7 +97,8 @@ export async function readCopy(bytes: Uint8Array<ArrayBuffer>, record: RecordIde
     assets.set(entry.path, blob);
   }
   if (info.metadata?.cover) check(assets.has(info.metadata.cover));
-  resolve(blocks, info.start);
+  const first = resolve(blocks, info.start);
+  check(continuous(first) && tokenize(first.text, info.language).some(t => t.coreStart >= info.start.offset));
   let depth = -1;
   for (const item of info.contents) {
     check(item.depth <= depth + 1 && item.at.offset === 0);
@@ -159,7 +164,7 @@ export function readSnapshot(bytes: Uint8Array<ArrayBuffer>, active: Copy, retai
   if (p) {
     const copy = lookup(p);
     const b = resolve(copy.blocks, p);
-    check(p.kind === "word" ? tokenize(b.text, copy.info.language).some(t => t.start === p.offset) :
+    check(p.kind === "word" ? continuous(b) && tokenize(b.text, copy.info.language).some(t => t.coreStart === p.offset) :
       (b.kind === "equation" && !p.offset) || b.spans.some(s => s.kind === "math" && s.start === p.offset));
   }
   const ids = new Set([...data.deletions, ...data.annotations].map(a => a.id));

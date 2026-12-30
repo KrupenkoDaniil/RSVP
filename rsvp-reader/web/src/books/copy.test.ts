@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
+import { copyView } from "./copyView";
 import { digest, directory, json } from "./archive";
 import { readCopy, readSnapshot } from "./copy";
 
@@ -16,7 +17,18 @@ test("Harbor references stay on their own verified copies", async () => {
   const active = await readCopy(bytes, record);
   readSnapshot(fixture("before/reading-data.json"), old);
   expect(() => readSnapshot(fixture("after/reading-data.json"), active)).toThrow();
-  readSnapshot(fixture("after/reading-data.json"), active, [old]);
+  const review = readSnapshot(fixture("after/reading-data.json"), active, [old]);
+  expect(() => copyView(active, review)).toThrow("Passage needs review");
+  const data = JSON.parse(new TextDecoder().decode(resolved));
+  const bookmark = (offset: number) => {
+    Object.assign(data.progress.position, { block: 2, offset });
+    return readSnapshot(encode(JSON.stringify(data)), active);
+  };
+  expect(bookmark(3).progress.position?.offset).toBe(3);
+  expect(() => bookmark(0)).toThrow();
+  active.blocks[2].kind = "caption";
+  expect(() => bookmark(3)).toThrow();
+  active.blocks[2].kind = "paragraph";
   const damaged = bytes.slice();
   damaged[Buffer.from(bytes).indexOf("blocks/1.json") + 18] ^= 255;
   await expect(readCopy(damaged, { ...record, copySha256: await digest(damaged) })).rejects.toThrow();
@@ -42,4 +54,21 @@ test("reject duplicate keys and unsafe, duplicate or oversized ZIP entries", () 
   bad.writeUInt32LE(0xffffffff, 22);
   bad.writeUInt32LE(0xffffffff, bad.lastIndexOf("manifest.json") - 22);
   expect(() => directory(bad)).toThrow();
+});
+
+test("image-only blocks keep a mapped image in the book pane", async () => {
+  const active = await readCopy(bytes, record);
+  const data = readSnapshot(resolved, active);
+  active.blocks.push({ kind: "equation", id: 9, text: "", asset: "assets/x.png", alt: "x", figures: [], spans: [] });
+  const images: { dataset: { bookImage?: string } }[] = [];
+  const { vi } = await import("vitest");
+  vi.stubGlobal("document", { createElement(tag: string) {
+    const element = { dataset: {}, append() {} };
+    if (tag === "img") images.push(element);
+    return element;
+  } });
+  try {
+    copyView(active, data);
+    expect(images[0].dataset.bookImage).toBe("assets/x.png");
+  } finally { vi.unstubAllGlobals(); }
 });

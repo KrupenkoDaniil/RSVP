@@ -56,7 +56,7 @@ export class ReaderSession {
     for (const block of source.playbackBlocks ?? source.blocks) {
       const first = words.length;
       for (const token of tokenize(block.text, this.book.locale)) {
-        words.push({ ...token, start: token.start + block.start, end: token.end + block.start });
+        words.push({ ...token, coreStart: token.coreStart + block.start, start: token.start + block.start, end: token.end + block.start });
       }
       let start = first;
       for (const sentence of sentenceRanges(block, this.book.locale)) {

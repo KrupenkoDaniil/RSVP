@@ -10,7 +10,11 @@ test("Harbor resumes on the second Wait here without an EPUB", async ({ page }) 
   await expect(page.locator(".book-text strong")).toHaveText("train");
   expect(await page.evaluate(() => {
     const ranges = Array.from(CSS.highlights.get("rsvp-saved")!);
-    return ranges[0].startContainer.parentElement === Array.from(document.querySelectorAll(".book-text p span")).filter(el => el.textContent === "Wait here.")[1];
+    const active = Array.from(CSS.highlights.get("rsvp-passage")!);
+    const notes = Array.from(CSS.highlights.get("rsvp-note")!);
+    const second = Array.from(document.querySelectorAll(".book-text p span")).filter(el => el.textContent === "Wait here.")[1];
+    return active[0].startContainer.parentElement === second && ranges[0].startContainer.parentElement === second &&
+      notes.map(r => r.toString()).join("") === "train arrived.At the";
   })).toBe(true);
   await page.getByRole("button", { name: "Highlights and notes" }).click();
   await expect(page.getByText("Notice the change of scene.")).toBeVisible();
