@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { copyView } from "./copyView";
 import { digest, directory, json } from "./archive";
-import { readCopy, readSnapshot } from "./copy";
+import { readCopy, readSnapshot, validateCells } from "./copy";
 
 const fixture = (path: string) => new Uint8Array(readFileSync("../../Documentation/examples/harbor/" + path));
 const bytes = fixture("after/book.rsvp");
@@ -71,4 +71,13 @@ test("image-only blocks keep a mapped image in the book pane", async () => {
     copyView(active, data);
     expect(images[0].dataset.bookImage).toBe("assets/x.png");
   } finally { vi.unstubAllGlobals(); }
+});
+
+test("table cells match row and column boundaries exactly", () => {
+  const first = { row: 0, column: 0, start: 0, end: 1 };
+  const table = { kind: "table" as const, text: "A\tB\nC", id: 0, spans: [], figures: [] };
+  const cells = [first, { row: 0, column: 1, start: 2, end: 3 }, { row: 1, column: 0, start: 4, end: 5 }];
+  validateCells({ ...table, cells });
+  expect(() => validateCells({ ...table, text: "A\tB", cells: [first, first] })).toThrow();
+  expect(() => validateCells({ ...table, cells: cells.slice(0, 2) })).toThrow();
 });

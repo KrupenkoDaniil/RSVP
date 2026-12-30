@@ -67,7 +67,7 @@ This checks the [draft fixtures](../Documentation/FILE-FORMATS.md#worked-example
 
 ### 2026-12-30 · 6A Harbor pilot
 
-Arch Linux, Node 26.15.1, Python 3.13. From web, npm test (9 passed), npm run build and
+Arch Linux, Node 26.15.1, Python 3.13. From web, npm test (11 passed), npm run build and
 `npm run test:e2e -- e2e/harbor.spec.ts e2e/reader.spec.ts --project=mobile-chromium`
 (16 passed). From the app root, `python server/manage.py test accounts library reading_state`
 (15 passed). The Playwright fixture serves the corrected archive and resolved snapshot without the EPUB.

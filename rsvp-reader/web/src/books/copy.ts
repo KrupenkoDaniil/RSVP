@@ -49,6 +49,23 @@ function resolve(blocks: CopyBlock[], at: Point) {
   return target;
 }
 
+export function validateCells({ text, cells, kind, asset }: CopyBlock) {
+  if (!cells) {
+    check(kind !== "table" || asset);
+    return;
+  }
+  check(kind === "table");
+  let row = 0, column = 0, start = 0;
+  for (const cell of cells) {
+    check(cell.row === row && cell.column === column && cell.start === start);
+    while (start < text.length && text[start] !== "\t" && text[start] !== "\n") start++;
+    check(cell.end === start);
+    if (text[start++] === "\n") { row++; column = 0; }
+    else column++;
+  }
+  check(start === text.length + 1);
+}
+
 export function continuous(b: CopyBlock) {
   return b.linear !== false && ["paragraph", "listItem", "heading"].includes(b.kind);
 }
@@ -110,13 +127,13 @@ export async function readCopy(bytes: Uint8Array<ArrayBuffer>, record: RecordIde
     check((item.kind === "heading") === (item.level !== undefined));
     check(item.text.trim() || (item.kind === "equation" && item.asset));
     if (item.asset) check(assets.has(item.asset) && ["table","equation"].includes(item.kind));
-    if (item.kind === "table") check(item.cells || item.asset);
+    validateCells(item);
     for (const figure of item.figures) {
       boundary(item.text, figure.offset);
       check(assets.has(figure.asset));
       if (figure.captionBlock !== undefined) check(blocks[figure.captionBlock]?.kind === "caption");
     }
-    for (const part of [...item.spans, ...item.cells ?? []]) {
+    for (const part of item.spans) {
       boundary(item.text, part.start);
       boundary(item.text, part.end);
       check(part.start < part.end);
