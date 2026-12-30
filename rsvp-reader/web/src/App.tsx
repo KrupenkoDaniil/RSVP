@@ -659,10 +659,12 @@ export default function App() {
       <button className="button" onClick={() => resolveConflict(false)}>Go to saved position</button>
       <button className="button" onClick={() => resolveConflict(true)}>Save this position</button>
     </div>}
-    {page === "library" && <Library books={books} signedIn={Boolean(account)} loading={readyScope !== scope}
+    {page === "library" && <Library key={scope} books={books} signedIn={Boolean(account)} loading={readyScope !== scope}
       status={libraryStatus} importing={Boolean(busy) || readyScope !== scope} syncing={syncing} openFile={openFile}
       follow={follow} rename={(item, title) => editBook(item, title)} remove={item => editBook(item)} />}
-    {page === "account" && (localOnly ? <main className="empty-workspace">This build saves books on this device. Account sync requires a configured server.</main> : account ? <AccountPage key={account.id} account={account} change={setIdentity} signOut={signOut} /> :
+    {page === "account" && (localOnly ? <main className="empty-workspace">This build saves books on this device. Account sync requires a configured server.</main> : account ? <AccountPage key={account.id} account={account} change={next => {
+        if (currentAccount.current === account) setIdentity(next);
+      }} signOut={signOut} /> :
       accountReady ? <SignIn signedIn={sessionChanged} usernameSignup={usernameSignup} /> : <main className="empty-workspace" role="status">Checking your account…</main>)}
     {page === "reader" && (readerOpen ? <Reader key={readerOpen.session.instance} session={readerOpen.session}
       preferences={preferences} change={change} annotationScope={scope} showAnnotations={showAnnotations} /> :

@@ -108,3 +108,23 @@ it("restores the edited profile on offline restart", async () => {
   vi.resetModules();
   expect((await (await import("./api")).api.bootstrap()).account?.name).toBe("New");
 });
+
+it("rejects a password change returned after Android sign-out", async () => {
+  vi.resetModules();
+  vi.stubEnv("VITE_APP_API_ORIGIN", "https://late.example");
+  vi.stubGlobal("navigator", { onLine: false });
+  let resolve!: (value: Response) => void;
+  const reply = new Promise<Response>(done => { resolve = done; });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ meta: { session_token: "before" } }))
+    .mockResolvedValueOnce(Response.json({ account: { id: 1 } }))
+    .mockReturnValueOnce(reply));
+  const { api, bindAccount } = await import("./api");
+  await api.usernameAuth("reader", "pass", false);
+  bindAccount((await api.session()).account);
+  const change = api.changePassword("pass", "new password");
+  await api.signOut();
+  bindAccount(null);
+  resolve(Response.json({ meta: { session_token: "late" } }));
+  await expect(change).rejects.toThrow("Account changed");
+  expect(await (await import("./native")).restore()).toBeNull();
+});

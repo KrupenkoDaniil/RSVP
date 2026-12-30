@@ -58,6 +58,7 @@ export async function fetchPhoto(path: string) {
 
 async function request<T>(path: string, method = "GET", data?: unknown, accepted: number[] = []): Promise<T> {
   const sentToken = token;
+  const sentOwner = owner;
   const options = credentials();
   const { headers } = options;
   headers.set("Accept", "application/json");
@@ -71,13 +72,16 @@ async function request<T>(path: string, method = "GET", data?: unknown, accepted
     ...(data === undefined ? {} : { body: data instanceof FormData ? data : JSON.stringify(data) }),
   });
   const payload = await response.json().catch(() => ({}));
-  if (origin && sentToken === token && path.startsWith("auth/")) {
+  if (origin && path.startsWith("auth/")) {
+    if (sentToken !== token || sentOwner !== owner) throw new Error("Account changed.");
     if (response.status === 410 || (method === "DELETE" && response.status === 401)) token = undefined;
     else if (payload.meta?.session_token) token = payload.meta.session_token;
     if (sentToken !== token) {
       const changedPassword = response.ok && path.endsWith("/account/password/change");
       const account = owner && changedPassword ? { ...owner, hasPassword: true } : undefined;
+      const replacement = token;
       await persist(token ? { token, account } : null);
+      if (replacement !== token || sentOwner !== owner) throw new Error("Account changed.");
     }
   }
   if (packaged && owner && sentToken === token && [401, 403].includes(response.status) && !path.startsWith("auth/")) {
