@@ -574,7 +574,8 @@ export default function App() {
         if (!title.trim()) throw new Error("Enter a title for this book.");
         if (item.remoteId) {
           const renamed = await api.renameBook(item.remoteId, title);
-          if (scopeFor(currentAccount.current) === owner) updateRemote(renamed);
+          if (currentAccount.current !== account) return;
+          updateRemote(renamed);
         }
         if (item.local) {
           const next = { ...item.local, title };
