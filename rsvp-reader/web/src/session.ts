@@ -42,7 +42,9 @@ export class ReaderSession {
   get sentence() { return this.prepared.sentences[this.selectedSentence]; }
 
   get current(): ReadingPosition | undefined {
-    return this.word && position(this.book.sha256, { unit: this.unit, offset: this.word.start });
+    if (!this.word) return;
+    const current = position(this.book.sha256, { unit: this.unit, offset: this.word.start });
+    return this.book.format === "rsvp" ? { ...current, mappingVersion: 2 } : current;
   }
 
   private prepare(unit: number): Prepared {
@@ -54,7 +56,7 @@ export class ReaderSession {
     for (const block of source.playbackBlocks ?? source.blocks) {
       const first = words.length;
       for (const token of tokenize(block.text, this.book.locale)) {
-        words.push({ ...token, start: token.start + block.start, end: token.end + block.start });
+        words.push({ ...token, coreStart: token.coreStart + block.start, start: token.start + block.start, end: token.end + block.start });
       }
       let start = first;
       for (const sentence of sentenceRanges(block, this.book.locale)) {

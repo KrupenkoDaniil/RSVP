@@ -2,6 +2,7 @@ export type Boundary = "none" | "minor" | "sentence" | "paragraph";
 export type Timing = "fixed" | "adaptive";
 
 export interface Token {
+  coreStart: number;
   start: number;
   end: number;
   text: string;
@@ -86,6 +87,7 @@ export function tokenize(text: string, locale = "en"): Token[] {
       const prefix = paragraph.slice(start, pivotStart).replace(/\s+/gu, " ");
       const suffix = paragraph.slice(pivotEnd, end).replace(/\s+/gu, " ");
       tokens.push({
+        coreStart: offset + core.start,
         start: offset + start,
         end: offset + end,
         text: prefix + chosen.segment + suffix,

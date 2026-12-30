@@ -425,7 +425,7 @@ export default function App() {
     const owner = scopeFor(currentAccount.current);
     setBusy("Checking book…");
     setNotice("");
-    let document: Book | undefined;
+    let document: Awaited<ReturnType<typeof openBook>> | undefined;
     try {
       document = await openBook(file, file.name);
       if (operation !== openOperation.current) return;
@@ -471,7 +471,7 @@ export default function App() {
     const operation = ++openOperation.current;
     setBusy("Opening your book…");
     setNotice("");
-    let document: Book | undefined;
+    let document: Awaited<ReturnType<typeof openBook>> | undefined;
     try {
       const [file, saved] = await Promise.all([
         item.local ? Promise.resolve(item.local.file) : api.download(item.remoteId!),

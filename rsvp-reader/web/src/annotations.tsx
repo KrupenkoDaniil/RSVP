@@ -46,6 +46,7 @@ export function clearAnnotations(scope: string, sha256: string) {
 export function useAnnotations(book: Book, scope: string) {
   const key = annotationKey(scope, book.sha256);
   const saved = useMemo(() => {
+    if (book.format === "rsvp") return book.annotations;
     try {
       const values: Annotation[] = JSON.parse(localStorage.getItem(key) ?? "[]");
       return values.filter(item => item?.range && validRange(book, item.range) &&
@@ -57,6 +58,7 @@ export function useAnnotations(book: Book, scope: string) {
   const [feedback, setFeedback] = useState("");
 
   function update(range: TextRange, patch: Partial<Omit<Annotation, "range">>, message: string) {
+    if (book.format === "rsvp") { setFeedback("Could not edit this read-only preview."); return false; }
     const id = rangeKey(range);
     const previous = values.find(item => rangeKey(item.range) === id);
     const next = { range, highlighted: false, ...previous, ...patch };
