@@ -113,7 +113,7 @@ export function Reader({ session, preferences, change, annotationScope, showAnno
   const followTarget = useMemo(() => following && sentence
     ? { unit: activeUnit, offset: sentence.start, align: playing ? "center" as const : undefined,
       passage: playing ? passage : undefined } : undefined, [following, activeUnit, sentence, playing, passage]);
-  const sectionLabel = (shownUnit === view.unit && view.label) || (book.format === "epub" ? book.units[shownUnit].label : "");
+  const sectionLabel = (shownUnit === view.unit && view.label) || (book.format !== "pdf" ? book.units[shownUnit].label : "");
   const subtitle = [book.author, sectionLabel].filter(Boolean).join(" · ");
 
   useEffect(() => { if (showAnnotations) setDialog("annotations"); }, [showAnnotations]);
@@ -204,7 +204,7 @@ export function Reader({ session, preferences, change, annotationScope, showAnno
           onHighlight={(range, highlighted) => annotations.update(range, { highlighted },
             highlighted ? "Highlight saved." : "Highlight removed.")}
           onNote={setNoteTarget} navigation={navigation} onVisibleUnit={setVisiblePdfUnit} onSelection={select} onLink={link => {
-            if (book.format === "epub") {
+            if (book.format !== "pdf") {
               const destination = book.destination(link);
               if (destination) navigate(destination);
             }
