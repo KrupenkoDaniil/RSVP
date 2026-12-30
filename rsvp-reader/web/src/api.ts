@@ -38,7 +38,9 @@ let owner: Account | null = null;
 let checkPending = false;
 let checking = false;
 
-export function bindAccount(account: Account | null) {
+let lockLibrary: (() => void) | undefined;
+export function bindAccount(account: Account | null, onExpiry?: () => void) {
+  lockLibrary = account ? onExpiry : undefined;
   owner = account;
   if (!account) checkPending = false;
 }
@@ -74,6 +76,12 @@ async function request<T>(path: string, method = "GET", data?: unknown, accepted
   const payload = await response.json().catch(() => ({}));
   if (origin && path.startsWith("auth/")) {
     if (sentToken !== token || sentOwner !== owner) throw new Error("Account changed.");
+    if (packaged && owner && response.status === 410) {
+      token = undefined;
+      lockLibrary?.();
+      await persist(null);
+      throw new ApiError(response.status, payload);
+    }
     if (response.status === 410 || (method === "DELETE" && response.status === 401)) token = undefined;
     else if (payload.meta?.session_token) token = payload.meta.session_token;
     if (sentToken !== token) {

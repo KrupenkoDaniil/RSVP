@@ -153,3 +153,18 @@ it("retries interrupted download removal on restart independently of revocation"
   await api.session();
   expect(write).toHaveBeenCalledTimes(1);
 });
+
+it("locks the library immediately on a password change with an expired token", async () => {
+  vi.resetModules();
+  vi.stubEnv("VITE_APP_API_ORIGIN", "https://expired-password.example");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ meta: { session_token: "expired" } }))
+    .mockResolvedValueOnce(Response.json({ account: { id: 6 } }))
+    .mockResolvedValueOnce(Response.json({}, { status: 410 })));
+  const { api, bindAccount } = await import("./api");
+  const lock = vi.fn(() => bindAccount(null));
+  await api.usernameAuth("reader", "pass", false);
+  bindAccount((await api.session()).account, lock);
+  await expect(api.changePassword("pass", "new password")).rejects.toMatchObject({ status: 410 });
+  expect(lock).toHaveBeenCalledOnce();
+  expect(await (await import("./native")).restore()).toBeNull();
+});

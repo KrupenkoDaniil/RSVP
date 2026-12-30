@@ -151,7 +151,7 @@ export default function App() {
   function setIdentity(next: Account | null) {
     const previous = currentAccount.current;
     currentAccount.current = next;
-    bindAccount(next);
+    bindAccount(next, () => sessionChanged(null));
     setAccount(next);
     if (previous?.id === next?.id) return;
     openOperation.current++;

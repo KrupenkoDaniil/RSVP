@@ -2,7 +2,7 @@
 
 ### 2026-12-30 · Android debug preview
 
-Arch Linux, Node 26.15.1, JDK 21, Android SDK 36. From web, `npm test` passed 20 tests including the format pilot and `npm run android:debug` built the APK. `npm run test:e2e -- e2e/reader.spec.ts --project=mobile-chromium` passed 15 cases. The Harbor browser check also passed. With a disposable SQLite database and RSVP_E2E_USERNAME=1, two mobile Chromium library checks passed and two email and storage checks were skipped. Android :app:lintDebug reported zero errors and four warnings. ADB installed and updated the local build on a Samsung SM-G991B and launched MainActivity. The built web assets opened Harbor on the saved word and displayed its note in Chromium. Device playback, account sync against a deployed backend and release signing remain unverified.
+Arch Linux, Node 26.15.1, JDK 21, Android SDK 36. From web, `npm test` passed 21 tests including the format pilot and `npm run android:debug` built the APK. `npm run test:e2e -- e2e/reader.spec.ts --project=mobile-chromium` passed 15 cases. The Harbor browser check also passed. With a disposable SQLite database and RSVP_E2E_USERNAME=1, two mobile Chromium library checks passed and two email and storage checks were skipped. Android :app:lintDebug reported zero errors and four warnings. ADB installed and updated the local build on a Samsung SM-G991B and launched MainActivity. The built web assets opened Harbor on the saved word and displayed its note in Chromium. Device playback, account sync against a deployed backend and release signing remain unverified.
 
 Verified on 5 December 2026. See [the implementation plan](../PLAN.md) and [product acceptance criteria](../PRD.md).
 
