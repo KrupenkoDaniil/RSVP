@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { Account as AccountPage, ProfilePhoto } from "./Account";
 import { clearAnnotations } from "./annotations";
+import { listenAndroid, localOnly, packaged, revokeSessions, scopeFor } from "./native";
 import { api, bindAccount } from "./api";
 import type { Account, LibraryBook, SavedProgress } from "./api";
 import { errorMessage, SignIn } from "./Auth";
@@ -20,7 +21,6 @@ import { ReaderSession } from "./session";
 
 interface Opened { session: ReaderSession; scope: string; sample?: boolean; remoteId?: string }
 const sampleUrl = import.meta.env.BASE_URL + "books/the-measure-of-light.epub";
-const scopeFor = (account: Account | null) => String(account?.id ?? "guest");
 const browserPath = () => window.location.pathname + window.location.search;
 const bookPath = (sha256: string) => `/read/${sha256}`;
 const unsynced = { position: null, revision: 0, finished: false };
@@ -177,7 +177,8 @@ export default function App() {
       }
     };
     window.addEventListener("storage", changed);
-    void api.session().then(result => {
+    const stopAndroid = listenAndroid(() => openedRef.current?.session.pause());
+    void api.bootstrap().then(result => {
       if (mounted) {
         setUsernameSignup(result.usernameSignup);
         setIdentity(result.account);
@@ -191,6 +192,7 @@ export default function App() {
     const pop = () => applyPath(browserPath());
     window.addEventListener("popstate", pop);
     return () => {
+      stopAndroid?.();
       mounted = false;
       window.removeEventListener("storage", changed);
       openOperation.current++;
@@ -308,12 +310,24 @@ export default function App() {
     };
     function connectivity() {
       setOnline(navigator.onLine);
-      if (navigator.onLine) { tick(); void flushUploads(); }
+      if (!navigator.onLine) return;
+      void revokeSessions().catch(() => undefined);
+      const previous = currentAccount.current;
+      if (packaged && previous) {
+        void api.session().then(({ account }) => {
+          if (currentAccount.current !== previous) return;
+          if (account?.id !== previous.id) sessionChanged(null);
+          else { tick(); void flushUploads(); }
+        }).catch(() => undefined);
+      } else { tick(); void flushUploads(); }
     }
     window.addEventListener("online", connectivity);
     window.addEventListener("offline", connectivity);
     const interval = window.setInterval(tick, 3000);
-    const uploadsInterval = window.setInterval(() => void flushUploads(), 30000);
+    const uploadsInterval = window.setInterval(() => {
+      void revokeSessions().catch(() => undefined);
+      void flushUploads();
+    }, 30000);
     return () => {
       window.removeEventListener("online", connectivity);
       window.removeEventListener("offline", connectivity);
@@ -325,7 +339,7 @@ export default function App() {
   function syncFor(id: string, saved: SavedProgress) {
     const previous = syncs.current.get(id);
     if (previous) { previous.refresh(saved); return previous; }
-    const sync = new ProgressSync(currentAccount.current!.id, id, saved, conflict => {
+    const sync = new ProgressSync(scopeFor(currentAccount.current), id, saved, conflict => {
       setConflicts(current => {
         const next = { ...current };
         if (conflict) next[id] = conflict;
@@ -354,6 +368,13 @@ export default function App() {
     const operation = ++openOperation.current;
     setBusy("Opening sample book…");
     try {
+      if (import.meta.env.MODE === "android-debug") {
+        const { harbor } = await import("./books/harbor");
+        const { book, initial } = await harbor();
+        if (operation !== openOperation.current) { book.dispose(); return; }
+        setCurrent({ session: new ReaderSession(book, latestPreferences.current, initial), scope, sample: true });
+        return;
+      }
       const response = await fetch(sampleUrl);
       if (!response.ok) throw new Error("The sample book is unavailable.");
       const book = await openBook(await response.blob(), "the-measure-of-light.epub");
@@ -369,7 +390,7 @@ export default function App() {
   async function flushUploads(attempted = new Set<string>()) {
     const owner = currentAccount.current?.id;
     if (!owner || !navigator.onLine || uploads.current.size) return;
-    const book = localRef.current.find(entry => entry.scope === String(owner) && !entry.remoteId &&
+    const book = localRef.current.find(entry => entry.scope === scopeFor(currentAccount.current) && !entry.remoteId &&
       !edits.current.has(entry.sha256) && !attempted.has(entry.sha256));
     if (!book) return;
     uploads.current.add(book.sha256);
@@ -523,9 +544,14 @@ export default function App() {
 
   async function signOut() {
     openedRef.current?.session.pause();
-    await Promise.all([...syncs.current.values()].map(sync => sync.flush()));
+    if (!packaged) await Promise.all([...syncs.current.values()].map(sync => sync.flush()));
+    const outgoing = scopeFor(currentAccount.current);
     await api.signOut();
     sessionChanged(null);
+    if (packaged) {
+      const downloads = (await deviceBooks(outgoing)).filter(book => book.remoteId);
+      await Promise.all(downloads.map(book => writeDeviceBook(book, true)));
+    }
   }
 
   async function editBook(item: ShelfBook, title?: string) {
@@ -621,7 +647,7 @@ export default function App() {
     {page === "library" && <Library books={books} signedIn={Boolean(account)} loading={readyScope !== scope}
       status={libraryStatus} importing={Boolean(busy) || readyScope !== scope} syncing={syncing} openFile={openFile}
       follow={follow} rename={(item, title) => editBook(item, title)} remove={item => editBook(item)} />}
-    {page === "account" && (account ? <AccountPage key={account.id} account={account} change={setIdentity} signOut={signOut} /> :
+    {page === "account" && (localOnly ? <main className="empty-workspace">This build saves books on this device. Account sync requires a configured server.</main> : account ? <AccountPage key={account.id} account={account} change={setIdentity} signOut={signOut} /> :
       accountReady ? <SignIn signedIn={sessionChanged} usernameSignup={usernameSignup} /> : <main className="empty-workspace" role="status">Checking your account…</main>)}
     {page === "reader" && (readerOpen ? <Reader key={readerOpen.session.instance} session={readerOpen.session}
       preferences={preferences} change={change} annotationScope={scope} showAnnotations={showAnnotations} /> :
