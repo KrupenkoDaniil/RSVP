@@ -34,18 +34,18 @@ if (origin && (new URL(origin).origin !== origin || !origin.startsWith("https://
 }
 const client = origin ? "app" : "browser";
 let token: string | undefined;
-let owner: number | undefined;
+let owner: Account | null = null;
 let checkPending = false;
 let checking = false;
 
 export function bindAccount(account: Account | null) {
-  owner = account?.id;
+  owner = account;
   if (!account) checkPending = false;
 }
 
 function credentials(): RequestInit & { headers: Headers } {
   const headers = new Headers();
-  if (owner) headers.set("X-RSVP-Account", String(owner));
+  if (owner) headers.set("X-RSVP-Account", String(owner.id));
   if (origin && token) headers.set("X-Session-Token", token);
   return { headers, credentials: origin ? "omit" : "same-origin", cache: "no-store", redirect: "error" };
 }
@@ -74,7 +74,11 @@ async function request<T>(path: string, method = "GET", data?: unknown, accepted
   if (origin && sentToken === token && path.startsWith("auth/")) {
     if (response.status === 410 || (method === "DELETE" && response.status === 401)) token = undefined;
     else if (payload.meta?.session_token) token = payload.meta.session_token;
-    if (sentToken !== token) await persist(token ? { token } : null);
+    if (sentToken !== token) {
+      const changedPassword = response.ok && path.endsWith("/account/password/change");
+      const account = owner && changedPassword ? { ...owner, hasPassword: true } : undefined;
+      await persist(token ? { token, account } : null);
+    }
   }
   if (packaged && owner && sentToken === token && [401, 403].includes(response.status) && !path.startsWith("auth/")) {
     checkPending = true;
@@ -85,7 +89,7 @@ async function request<T>(path: string, method = "GET", data?: unknown, accepted
 
 const auth = `auth/${client}/v1/auth/`;
 type AuthFlow = { data?: { flows?: { id: string; is_pending?: boolean }[] } };
-async function session(previous = owner) {
+async function session(previous = owner?.id) {
   if (localOnly) return { account: null, usernameSignup: false };
   const sent = token;
   const result = await request<{ account: Account | null; usernameSignup: boolean }>("session/").catch(error => {

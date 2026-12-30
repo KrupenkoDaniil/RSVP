@@ -73,3 +73,22 @@ it("clears synced history including removed files and keeps pending work", async
   clearSyncedActivity("a", [{ sha256: "synced", remoteId: "book" }, { sha256: "pending" }]);
   expect(removeItem.mock.calls.flat()).toEqual(keys.slice(0, 2));
 });
+
+it("keeps the authenticated owner after password rotation and offline restart", async () => {
+  vi.resetModules();
+  vi.stubEnv("VITE_APP_API_ORIGIN", "https://password.example");
+  vi.stubGlobal("navigator", { onLine: false });
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ meta: { session_token: "old" } }))
+    .mockResolvedValueOnce(Response.json({ account: { id: 7 } }))
+    .mockResolvedValueOnce(Response.json({ meta: { session_token: "new" } }))
+    .mockRejectedValueOnce(new TypeError("offline"));
+  vi.stubGlobal("fetch", fetch);
+  const { api, bindAccount } = await import("./api");
+  await api.usernameAuth("reader", "pass", false);
+  bindAccount((await api.session()).account);
+  await api.changePassword("pass", "new password");
+  vi.resetModules();
+  const restarted = (await import("./api")).api;
+  expect((await restarted.bootstrap()).account).toMatchObject({ id: 7, hasPassword: true });
+  expect(fetch.mock.calls[3][1].headers.get("X-Session-Token")).toBe("new");
+});

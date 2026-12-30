@@ -411,8 +411,8 @@ export default function App() {
       const current = openedRef.current;
       const active = current?.session.book.sha256 === book.sha256 && current.scope === book.scope && !current.sample ? current : undefined;
       const position = active?.session.current ?? activity?.position;
-      if (!saved.position && position) {
-        sync.track(position, activity?.finished || active?.session.getFrame().state === "finished");
+      if (position && (!saved.position || packaged)) {
+        sync.trackImport(position, activity?.finished || active?.session.getFrame().state === "finished");
         void sync.flush();
       }
       // Sign-out treats linked files as disposable only after progress is queued.

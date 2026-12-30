@@ -53,6 +53,14 @@ export class ProgressSync {
 
   get hasPending() { return Boolean(this.pending); }
 
+  trackImport(position: ReadingPosition, finished = false) {
+    // A new offline import never saw the remote revision. Let a duplicate return 409.
+    if (this.saved.position && !same(this.saved.position, position) && !this.pending) {
+      this.saved = { position: null, revision: 0, finished: false };
+    }
+    this.track(position, finished);
+  }
+
   track(position: ReadingPosition, finished = false) {
     if (this.closed) return;
     finished = finished || Boolean(this.pending?.finished) || this.saved.finished;

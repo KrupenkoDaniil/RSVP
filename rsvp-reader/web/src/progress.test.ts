@@ -49,3 +49,18 @@ it("clears the pending write when the reader accepts the other device's word", a
   sync.resolve(false);
   expect(new ProgressSync("1", "book", remote, vi.fn()).latest).toEqual(remote.position);
 });
+
+it("keeps a duplicate offline import pending across sign-out until the owner chooses", async () => {
+  const write = vi.spyOn(api, "saveProgress").mockRejectedValue(new ApiError(409, remote));
+  const sync = new ProgressSync("1", "book", remote, vi.fn());
+  sync.trackImport(position(12));
+  sync.close();
+  const conflict = vi.fn();
+  const restored = new ProgressSync("1", "book", remote, conflict);
+  expect(restored.latest).toEqual(position(12));
+  await restored.flush();
+  expect(write).toHaveBeenCalledWith("book", position(12), 0, false);
+  expect(conflict).toHaveBeenCalledWith(remote);
+  restored.resolve(false);
+  expect(restored.latest).toEqual(remote.position);
+});
