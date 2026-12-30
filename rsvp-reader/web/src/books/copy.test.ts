@@ -60,6 +60,8 @@ test("image-only blocks keep a mapped image in the book pane", async () => {
   const active = await readCopy(bytes, record);
   const data = readSnapshot(resolved, active);
   active.blocks.push({ kind: "equation", id: 9, text: "", asset: "assets/x.png", alt: "x", figures: [], spans: [] });
+  active.blocks.push({ kind: "paragraph", id: 10, text: "See \uFFFC now", figures: [],
+    spans: [{ kind: "math", start: 4, end: 5, asset: "assets/inline.png", alt: "x" }] });
   const images: { dataset: { bookImage?: string } }[] = [];
   const { vi } = await import("vitest");
   vi.stubGlobal("document", { createElement(tag: string) {
@@ -69,7 +71,7 @@ test("image-only blocks keep a mapped image in the book pane", async () => {
   } });
   try {
     copyView(active, data);
-    expect(images[0].dataset.bookImage).toBe("assets/x.png");
+    expect(images.map(i => i.dataset.bookImage)).toEqual(["assets/x.png", "assets/inline.png"]);
   } finally { vi.unstubAllGlobals(); }
 });
 
