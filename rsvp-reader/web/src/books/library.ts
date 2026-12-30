@@ -78,3 +78,14 @@ export function clearActivity(scope: string, sha256: string) {
     if (scope === "guest") localStorage.removeItem(`rsvp-position:${sha256}`);
   } catch { /* Browser storage can be unavailable. */ }
 }
+
+// Pending progress has its own owner-scoped queue. Unuploaded books still rely on activity.
+export function clearSyncedActivity(scope: string, books: Pick<DeviceBook, "sha256" | "remoteId">[]) {
+  const pending = new Set(books.filter(book => !book.remoteId).map(book => book.sha256));
+  const prefix = activityKey(scope, "");
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith(prefix)) continue;
+    const hash = key.slice(prefix.length);
+    if (!pending.has(hash)) clearActivity(scope, hash);
+  }
+}

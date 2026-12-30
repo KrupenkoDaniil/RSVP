@@ -7,7 +7,7 @@ import { listenAndroid, localOnly, packaged, revokeSessions, scopeFor } from "./
 import { api, bindAccount } from "./api";
 import type { Account, LibraryBook, SavedProgress } from "./api";
 import { errorMessage, SignIn } from "./Auth";
-import { clearActivity, deviceBooks, readActivity, recordActivity, writeDeviceBook } from "./books/library";
+import { clearActivity, clearSyncedActivity, deviceBooks, readActivity, recordActivity, writeDeviceBook } from "./books/library";
 import type { DeviceBook, ShelfBook } from "./books/library";
 import { openBook } from "./books/open";
 import type { Book } from "./books/open";
@@ -308,25 +308,30 @@ export default function App() {
       syncs.current.forEach(sync => void sync.flush());
       void flushPreferences();
     };
+    async function checkAccount(reconnected: boolean) {
+      const previous = currentAccount.current;
+      const result = await api.recheck(reconnected);
+      if (currentAccount.current !== previous) return;
+      if (result && result.account?.id !== previous?.id) {
+        setUsernameSignup(result.usernameSignup);
+        sessionChanged(null);
+        return;
+      }
+      tick();
+      void flushUploads();
+    }
     function connectivity() {
       setOnline(navigator.onLine);
       if (!navigator.onLine) return;
       void revokeSessions().catch(() => undefined);
-      const previous = currentAccount.current;
-      if (packaged && previous) {
-        void api.session().then(({ account }) => {
-          if (currentAccount.current !== previous) return;
-          if (account?.id !== previous.id) sessionChanged(null);
-          else { tick(); void flushUploads(); }
-        }).catch(() => undefined);
-      } else { tick(); void flushUploads(); }
+      void checkAccount(true).catch(() => undefined);
     }
     window.addEventListener("online", connectivity);
     window.addEventListener("offline", connectivity);
     const interval = window.setInterval(tick, 3000);
     const uploadsInterval = window.setInterval(() => {
       void revokeSessions().catch(() => undefined);
-      void flushUploads();
+      void checkAccount(false).catch(() => undefined);
     }, 30000);
     return () => {
       window.removeEventListener("online", connectivity);
@@ -549,7 +554,9 @@ export default function App() {
     await api.signOut();
     sessionChanged(null);
     if (packaged) {
-      const downloads = (await deviceBooks(outgoing)).filter(book => book.remoteId);
+      const books = await deviceBooks(outgoing);
+      clearSyncedActivity(outgoing, books);
+      const downloads = books.filter(book => book.remoteId);
       await Promise.all(downloads.map(book => writeDeviceBook(book, true)));
     }
   }

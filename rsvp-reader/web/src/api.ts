@@ -35,9 +35,12 @@ if (origin && (new URL(origin).origin !== origin || !origin.startsWith("https://
 const client = origin ? "app" : "browser";
 let token: string | undefined;
 let owner: number | undefined;
+let checkPending = false;
+let checking = false;
 
 export function bindAccount(account: Account | null) {
   owner = account?.id;
+  if (!account) checkPending = false;
 }
 
 function credentials(): RequestInit & { headers: Headers } {
@@ -73,19 +76,31 @@ async function request<T>(path: string, method = "GET", data?: unknown, accepted
     else if (payload.meta?.session_token) token = payload.meta.session_token;
     if (sentToken !== token) await persist(token ? { token } : null);
   }
+  if (packaged && owner && sentToken === token && [401, 403].includes(response.status) && !path.startsWith("auth/")) {
+    checkPending = true;
+  }
   if (!response.ok && !accepted.includes(response.status)) throw new ApiError(response.status, payload);
   return payload as T;
 }
 
 const auth = `auth/${client}/v1/auth/`;
 type AuthFlow = { data?: { flows?: { id: string; is_pending?: boolean }[] } };
-async function session() {
+async function session(previous = owner) {
   if (localOnly) return { account: null, usernameSignup: false };
   const sent = token;
-  const result = await request<{ account: Account | null; usernameSignup: boolean }>("session/");
+  const result = await request<{ account: Account | null; usernameSignup: boolean }>("session/").catch(error => {
+    if (packaged && previous && error instanceof ApiError && [401, 403, 410].includes(error.status)) {
+      return { account: null, usernameSignup: false };
+    }
+    throw error;
+  });
+  if (result.account === undefined) throw new Error("Invalid session response.");
   if (packaged && token && token === sent) {
     if (result.account) await persist({ token, account: result.account });
-    else await persist({ token });
+    else if (previous) {
+      token = undefined;
+      await persist(null);
+    }
   }
   return result;
 }
@@ -97,10 +112,28 @@ export const api = {
     token = cached?.token;
     void revokeSessions().catch(() => undefined);
     try {
-      return await session();
+      return await session(cached?.account?.id);
     } catch (error) {
-      if (cached?.account && error instanceof TypeError) return { account: cached.account, usernameSignup: false };
+      if (cached?.account && (error instanceof TypeError || (error instanceof ApiError && error.status >= 500))) {
+        checkPending = true;
+        return { account: cached.account, usernameSignup: false };
+      }
       throw error;
+    }
+  },
+  async recheck(reconnected: boolean) {
+    if (!packaged || !owner) return;
+    if (reconnected) checkPending = true;
+    if (!checkPending || checking || !navigator.onLine) return;
+    checking = true;
+    const previous = owner;
+    try {
+      const result = await session();
+      if (owner !== previous) return;
+      checkPending = false;
+      return result;
+    } finally {
+      checking = false;
     }
   },
   usernameAuth: (username: string, password: string, signup: boolean) =>

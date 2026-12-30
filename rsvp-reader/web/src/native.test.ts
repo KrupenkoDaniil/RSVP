@@ -42,3 +42,34 @@ it("isolates equal numeric account IDs on different servers", async () => {
   };
   expect(await scope("https://a.example")).not.toBe(await scope("https://b.example"));
 });
+
+it("retries a failed reconnect and clears an expired token before the next login", async () => {
+  vi.resetModules();
+  vi.stubEnv("VITE_APP_API_ORIGIN", "https://expire.example");
+  vi.stubGlobal("navigator", { onLine: true });
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ meta: { session_token: "old" } }))
+    .mockResolvedValueOnce(Response.json({ account: { id: 3 } }))
+    .mockRejectedValueOnce(new TypeError("reconnecting"))
+    .mockResolvedValueOnce(Response.json({ account: null }))
+    .mockResolvedValueOnce(Response.json({ meta: { session_token: "new" } }));
+  vi.stubGlobal("fetch", fetch);
+  const { api, bindAccount } = await import("./api");
+  await api.usernameAuth("one", "pass", false);
+  bindAccount((await api.session()).account);
+  await expect(api.recheck(true)).rejects.toThrow();
+  expect((await api.recheck(false))?.account).toBeNull();
+  bindAccount(null);
+  expect(await (await import("./native")).restore()).toBeNull();
+  await api.usernameAuth("two", "pass", false);
+  expect(fetch.mock.calls[4][1].headers.has("X-Session-Token")).toBe(false);
+});
+
+it("clears synced history including removed files and keeps pending work", async () => {
+  const { clearSyncedActivity } = await import("./books/library");
+  const keys = ["rsvp-activity:a:synced", "rsvp-activity:a:removed", "rsvp-activity:a:pending",
+    "rsvp-activity:b:synced", "rsvp-pending:a:book", "rsvp-annotations:a:book"];
+  const removeItem = vi.fn();
+  vi.stubGlobal("localStorage", { ...Object.fromEntries(keys.map(key => [key, "value"])), removeItem });
+  clearSyncedActivity("a", [{ sha256: "synced", remoteId: "book" }, { sha256: "pending" }]);
+  expect(removeItem.mock.calls.flat()).toEqual(keys.slice(0, 2));
+});
