@@ -404,11 +404,6 @@ export default function App() {
     try {
       const item = await api.upload(book.file, book);
       if (currentAccount.current?.id !== owner) return;
-      const linked = { ...book, remoteId: item.id, title: item.title };
-      updateRemote(item);
-      replaceLocal(linked);
-      if (attempted.size === 1) setLibraryStatus("");
-      void writeDeviceBook(linked).catch(() => undefined);
       const saved = await api.progress(item.id).catch(() => unsynced);
       if (currentAccount.current?.id !== owner) return;
       const sync = syncFor(item.id, saved);
@@ -420,6 +415,12 @@ export default function App() {
         sync.track(position, activity?.finished || active?.session.getFrame().state === "finished");
         void sync.flush();
       }
+      // Sign-out treats linked files as disposable only after progress is queued.
+      const linked = { ...book, remoteId: item.id, title: item.title };
+      updateRemote(item);
+      replaceLocal(linked);
+      if (attempted.size === 1) setLibraryStatus("");
+      void writeDeviceBook(linked).catch(() => undefined);
       if (active) {
         active.session.book.title = item.title;
         setCurrent({ ...active, remoteId: item.id });
