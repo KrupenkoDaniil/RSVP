@@ -1,6 +1,7 @@
 import { Camera, LogOut, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { packaged } from "./native";
 import { ApiError, api, fetchPhoto } from "./api";
 import type { Account as Identity } from "./api";
 import { errorMessage, PasswordField } from "./Auth";
@@ -133,6 +134,7 @@ export function Account({ account, change, signOut }: {
         </form>
       </section>
     </div>
+    {packaged && <p>After sign-out, download synced books again. Pending imports and edits stay on this device for your account.</p>}
     <div className="account-session">
       <button className="button" disabled={signingOut || profileBusy || passwordBusy} onClick={() => {
         setSigningOut(true);

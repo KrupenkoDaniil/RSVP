@@ -1,3 +1,4 @@
+import { origin, packaged, localOnly, restore, persist, queueLogout, revokeSessions } from "./native";
 import type { ReadingPosition } from "./positions";
 import type { Preferences } from "./preferences";
 
@@ -27,7 +28,7 @@ export class ApiError extends Error {
 }
 
 // Only packaged builds set an API origin. Browser builds keep same-origin CSRF.
-const origin = import.meta.env.VITE_APP_API_ORIGIN || "";
+
 if (origin && (new URL(origin).origin !== origin || !origin.startsWith("https://"))) {
   throw new Error("VITE_APP_API_ORIGIN must be an HTTPS origin.");
 }
@@ -53,6 +54,7 @@ export async function fetchPhoto(path: string) {
 }
 
 async function request<T>(path: string, method = "GET", data?: unknown, accepted: number[] = []): Promise<T> {
+  const sentToken = token;
   const options = credentials();
   const { headers } = options;
   headers.set("Accept", "application/json");
@@ -66,9 +68,10 @@ async function request<T>(path: string, method = "GET", data?: unknown, accepted
     ...(data === undefined ? {} : { body: data instanceof FormData ? data : JSON.stringify(data) }),
   });
   const payload = await response.json().catch(() => ({}));
-  if (origin && path.startsWith("auth/")) {
+  if (origin && sentToken === token && path.startsWith("auth/")) {
     if (response.status === 410 || (method === "DELETE" && response.status === 401)) token = undefined;
     else if (payload.meta?.session_token) token = payload.meta.session_token;
+    if (sentToken !== token) await persist(token ? { token } : null);
   }
   if (!response.ok && !accepted.includes(response.status)) throw new ApiError(response.status, payload);
   return payload as T;
@@ -76,8 +79,30 @@ async function request<T>(path: string, method = "GET", data?: unknown, accepted
 
 const auth = `auth/${client}/v1/auth/`;
 type AuthFlow = { data?: { flows?: { id: string; is_pending?: boolean }[] } };
+async function session() {
+  if (localOnly) return { account: null, usernameSignup: false };
+  const sent = token;
+  const result = await request<{ account: Account | null; usernameSignup: boolean }>("session/");
+  if (packaged && token && token === sent) {
+    if (result.account) await persist({ token, account: result.account });
+    else await persist({ token });
+  }
+  return result;
+}
+
 export const api = {
-  session: () => request<{ account: Account | null; usernameSignup: boolean }>("session/"),
+  session,
+  async bootstrap() {
+    const cached = await restore();
+    token = cached?.token;
+    void revokeSessions().catch(() => undefined);
+    try {
+      return await session();
+    } catch (error) {
+      if (cached?.account && error instanceof TypeError) return { account: cached.account, usernameSignup: false };
+      throw error;
+    }
+  },
   usernameAuth: (username: string, password: string, signup: boolean) =>
     request(auth + (signup ? "signup" : "login"), "POST", { username, password }),
   startAuth: (email: string, signup: boolean, password?: string, name?: string) =>
@@ -93,7 +118,18 @@ export const api = {
   reauthenticateCode: () => request(auth + "reauthenticate/code/request", "POST", undefined, [401]),
   confirmReauthentication: (code: string) => request(auth + "reauthenticate/code/confirm", "POST", { code }),
   profile: (data: FormData) => request<{ account: Account }>("profile/", "PATCH", data),
-  signOut: () => request(auth + "session", "DELETE", undefined, [401]),
+  async signOut() {
+    if (!packaged) return request(auth + "session", "DELETE", undefined, [401]);
+    const previous = token;
+    token = undefined;
+    try {
+      if (previous) await queueLogout(previous);
+    } catch (error) {
+      token = previous;
+      throw error;
+    }
+    void revokeSessions().catch(() => undefined);
+  },
   library: () => request<LibraryBook[]>("books/"),
   renameBook: (id: string, title: string) => request<LibraryBook>(`books/${id}/`, "PATCH", { title }),
   deleteBook: (id: string) => request(`books/${id}/`, "DELETE", undefined, [404]),

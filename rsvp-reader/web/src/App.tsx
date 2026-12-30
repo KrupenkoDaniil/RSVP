@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { Account as AccountPage, ProfilePhoto } from "./Account";
 import { clearAnnotations } from "./annotations";
+import { listenAndroid, localOnly, packaged, revokeSessions } from "./native";
 import { api, bindAccount } from "./api";
 import type { Account, LibraryBook, SavedProgress } from "./api";
 import { errorMessage, SignIn } from "./Auth";
@@ -177,7 +178,8 @@ export default function App() {
       }
     };
     window.addEventListener("storage", changed);
-    void api.session().then(result => {
+    const stopAndroid = listenAndroid(() => openedRef.current?.session.pause());
+    void api.bootstrap().then(result => {
       if (mounted) {
         setUsernameSignup(result.usernameSignup);
         setIdentity(result.account);
@@ -191,6 +193,7 @@ export default function App() {
     const pop = () => applyPath(browserPath());
     window.addEventListener("popstate", pop);
     return () => {
+      stopAndroid?.();
       mounted = false;
       window.removeEventListener("storage", changed);
       openOperation.current++;
@@ -308,7 +311,16 @@ export default function App() {
     };
     function connectivity() {
       setOnline(navigator.onLine);
-      if (navigator.onLine) { tick(); void flushUploads(); }
+      if (!navigator.onLine) return;
+      void revokeSessions().catch(() => undefined);
+      const previous = currentAccount.current;
+      if (packaged && previous) {
+        void api.session().then(({ account }) => {
+          if (currentAccount.current !== previous) return;
+          if (account?.id !== previous.id) sessionChanged(null);
+          else { tick(); void flushUploads(); }
+        }).catch(() => undefined);
+      } else { tick(); void flushUploads(); }
     }
     window.addEventListener("online", connectivity);
     window.addEventListener("offline", connectivity);
@@ -523,9 +535,11 @@ export default function App() {
 
   async function signOut() {
     openedRef.current?.session.pause();
-    await Promise.all([...syncs.current.values()].map(sync => sync.flush()));
+    if (!packaged) await Promise.all([...syncs.current.values()].map(sync => sync.flush()));
+    const downloads = packaged ? localRef.current.filter(book => book.remoteId) : [];
     await api.signOut();
     sessionChanged(null);
+    await Promise.all(downloads.map(book => writeDeviceBook(book, true)));
   }
 
   async function editBook(item: ShelfBook, title?: string) {
@@ -621,7 +635,7 @@ export default function App() {
     {page === "library" && <Library books={books} signedIn={Boolean(account)} loading={readyScope !== scope}
       status={libraryStatus} importing={Boolean(busy) || readyScope !== scope} syncing={syncing} openFile={openFile}
       follow={follow} rename={(item, title) => editBook(item, title)} remove={item => editBook(item)} />}
-    {page === "account" && (account ? <AccountPage key={account.id} account={account} change={setIdentity} signOut={signOut} /> :
+    {page === "account" && (localOnly ? <main className="empty-workspace">This build saves books on this device. Account sync requires a configured server.</main> : account ? <AccountPage key={account.id} account={account} change={setIdentity} signOut={signOut} /> :
       accountReady ? <SignIn signedIn={sessionChanged} usernameSignup={usernameSignup} /> : <main className="empty-workspace" role="status">Checking your account…</main>)}
     {page === "reader" && (readerOpen ? <Reader key={readerOpen.session.instance} session={readerOpen.session}
       preferences={preferences} change={change} annotationScope={scope} showAnnotations={showAnnotations} /> :

@@ -33,11 +33,28 @@ Open the Vite URL shown in the terminal. The Library saves imported books on thi
 - Select text to reveal the highlighter and note icons. Open **Highlights and notes** in the book rail and choose **All**, **Quotes**, or **Notes** to revisit or manage your annotations. Annotations are saved per book in the current browser. Reopening a local file in that browser restores your last reading position.
 - Use **Reader settings** to switch between ORP and centered text, change word size, or set adaptive timing. The playback dropdown also lets you pick a WPM preset.
 
+## Install the Android preview
+
+Use Node 24, JDK 21, Android SDK Platform 36 and Build-Tools 35.0.0. Point `ANDROID_HOME` at the SDK and put its `platform-tools` on PATH. The Gradle wrapper downloads its distribution on first build. From `rsvp-reader/web/` run
+
+```sh
+npm ci
+npm run android:debug
+adb devices
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Enable USB debugging under Developer options, connect a data cable and authorize the computer on the unlocked phone. Wait for the device to show as `device` before installing. Open **RSVP Reader** and choose **Try the sample** or open an EPUB or PDF. Android 7 or newer and an up-to-date Android System WebView are required.
+
+Alternatively, copy the APK to Downloads, open it in Files, allow this source to install apps when prompted, and turn that permission off afterward. Keep the same signing key for updates. Uninstalling erases device-only books and edits. This debug APK is for testing.
+
+Without an API origin the app reads locally. Guest books and notes stay on the device. A server-backed build requires the settings below.
+
 ## Packaged client API
 
-Leave `VITE_APP_API_ORIGIN` unset for the website. For the future Android bundle, build from `web/` with `VITE_APP_API_ORIGIN=https://reader.example.com npm run build` using your deployment origin without a trailing slash. Set Django's `RSVP_APP_ORIGINS` to the exact WebView origin (for example `https://localhost`) and add that origin to the storage bucket's allowed origins for GET and PUT. Keep the website origin too. Do not add a wildcard.
+Leave `VITE_APP_API_ORIGIN` unset for the website. For the Android bundle, build from `web/` with `VITE_APP_API_ORIGIN=https://reader.example.com npm run android:debug` using your deployment origin without a trailing slash. Set Django's `RSVP_APP_ORIGINS` to the exact WebView origin (for example `https://localhost`) and add that origin to the storage bucket's allowed origins for GET and PUT. Keep the website origin too. Do not add a wildcard.
 
-Packaged requests use allauth app sessions with an in-memory token. Relaunch requires sign-in until native secure persistence is available. The website retains same-origin cookies and CSRF. Both clients send the expected account ID in `X-RSVP-Account` on signed-in requests. The server requires it on private data writes. Pending progress survives restart in local storage and retries after the same account reconnects.
+Android keeps its allauth token and cached identity in native secure storage. Offline sign-out queues server revocation, removes linked local books and retains pending imports, progress and local annotations for the owner. Complete offline conversion and annotation sync remain future milestones. The website retains same-origin cookies and CSRF. Both clients send the expected account ID in `X-RSVP-Account` on signed-in requests. The server requires it on private data writes. Pending progress survives restart in local storage and retries after the same account reconnects.
 
 ## Verify
 

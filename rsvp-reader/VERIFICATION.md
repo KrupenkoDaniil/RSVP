@@ -1,5 +1,9 @@
 # Verification
 
+### 2026-12-30 · Android debug preview
+
+Arch Linux, Node 26.15.1, JDK 21, Android SDK 36. From web, `npm test` passed 8 tests and `npm run android:debug` built the APK. `npm run test:e2e -- e2e/reader.spec.ts --project=mobile-chromium` passed 15 cases. ADB installed and updated the local build on a Samsung SM-G991B and launched MainActivity. Device playback, account sync against a deployed backend and release signing remain unverified.
+
 Verified on 5 December 2026. See [the implementation plan](../PLAN.md) and [product acceptance criteria](../PRD.md).
 
 | Milestone | Check | Result |
