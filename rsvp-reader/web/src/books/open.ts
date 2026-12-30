@@ -1,10 +1,10 @@
 import type { EpubBook } from "./epub";
 import type { PdfBook } from "./pdf";
 
-export type Book = (EpubBook | PdfBook) & { sha256: string; name: string };
+export type SourceBook = (EpubBook | PdfBook) & { sha256: string; name: string };
 export const fileLimit = 100 * 1024 * 1024;
 
-export async function openBook(blob: Blob, name: string): Promise<Book> {
+export async function openBook(blob: Blob, name: string): Promise<SourceBook> {
   const format = /\.(epub|pdf)$/i.exec(name)?.[1].toLowerCase();
   if (!format) throw new Error("Choose an EPUB or PDF book.");
   if (!blob.size) throw new Error("The book file is empty.");
@@ -17,3 +17,10 @@ export async function openBook(blob: Blob, name: string): Promise<Book> {
   const sha256 = Array.from(new Uint8Array(await digest), byte => byte.toString(16).padStart(2, "0")).join("");
   return { ...book, sha256, name };
 }
+
+export type Book = SourceBook | (Omit<EpubBook, "format"> & {
+  format: "rsvp";
+  name: string;
+  sha256: string;
+  annotations: import("../annotations").Annotation[];
+});

@@ -64,3 +64,13 @@ Physical Android WebView, production CORS, SMTP and signed transfers remain unve
 From the repository root, `rsvp-reader/.venv/bin/python Documentation/examples/harbor/check.py` passed on Linux with Python 3.13.18. It checked two ZIP archives against their source fingerprint and entry checksums, three private snapshots, three saved positions and six formatted ranges. The fixtures cover a selection spanning compressed groups, UTF-16 offsets after an emoji, and a corrected copy whose repeated passage requires reader review.
 
 This checks the [draft fixtures](../Documentation/FILE-FORMATS.md#worked-example--the-same-source-converted-twice). The app does not yet produce or read these files. Production validation, conversion fidelity, selective retrieval, sync and Android behavior remain open.
+
+### 2026-12-30 · 6A Harbor pilot
+
+Arch Linux, Node 26.15.1, Python 3.13. From web, npm test (9 passed), npm run build and
+`npm run test:e2e -- e2e/harbor.spec.ts e2e/reader.spec.ts --project=mobile-chromium`
+(16 passed). From the app root, `python server/manage.py test accounts library reading_state`
+(15 passed). The Playwright fixture serves the corrected archive and resolved snapshot without the EPUB.
+It checks the second occurrence, styled text and note. Unit tests retain the good copy on group damage.
+The read-only pilot supports classic ZIP, PNG, 4096 entries and 8 MiB per entry with 100 MiB total.
+Image quotations, formula pause and full conversion remain future work. The server test checks examples only.

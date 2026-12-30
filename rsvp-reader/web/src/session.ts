@@ -42,7 +42,9 @@ export class ReaderSession {
   get sentence() { return this.prepared.sentences[this.selectedSentence]; }
 
   get current(): ReadingPosition | undefined {
-    return this.word && position(this.book.sha256, { unit: this.unit, offset: this.word.start });
+    if (!this.word) return;
+    const current = position(this.book.sha256, { unit: this.unit, offset: this.word.start });
+    return this.book.format === "rsvp" ? { ...current, mappingVersion: 2 } : current;
   }
 
   private prepare(unit: number): Prepared {

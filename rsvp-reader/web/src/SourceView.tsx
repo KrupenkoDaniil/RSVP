@@ -216,7 +216,7 @@ export function SourceView({ book, unit, mode, active, navigation, following, an
   useLayoutEffect(() => { if (centering) setHasCentered(true); }, [centering]);
 
   useLayoutEffect(() => {
-    if (book.format !== "epub") return;
+    if (book.format === "pdf") return;
     const container = host.current!.querySelector<HTMLElement>(".epub-text-host")!;
     const html = book.units[unit].html.cloneNode(true) as HTMLElement;
     html.className = "book-text";

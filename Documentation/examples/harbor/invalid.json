@@ -1,0 +1,10 @@
+[
+  ["version", 2],
+  ["bookId", "ac2274d8-405f-407c-9b2e-3d7eae68c145"],
+  ["currentCopySha256", "340e5c6e32c9afc5e6340868e50597e65d740ad0310612a13c2a8962625a8daf"],
+  ["progress.position.offset", 6],
+  ["annotations.0.start.offset", 1],
+  ["annotations.0.quote.spans.0.end", 6],
+  ["annotations.1.end.block", 99],
+  ["annotations.1.start.block", 8]
+]
