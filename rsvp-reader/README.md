@@ -44,7 +44,7 @@ adb devices
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Enable USB debugging under Developer options, connect a data cable and authorize the computer on the unlocked phone. Wait for the device to show as `device` before installing. Open **RSVP Reader** and choose **Try the sample** or open an EPUB or PDF. Android 7 or newer and an up-to-date Android System WebView are required.
+Enable USB debugging under Developer options, connect a data cable and authorize the computer on the unlocked phone. Wait for the device to show as `device` before installing. Open **RSVP Reader** and choose **Try the sample** in an empty Library to open the read-only Harbor preview or open an EPUB or PDF. Android 7 or newer and an up-to-date Android System WebView are required.
 
 Alternatively, copy the APK to Downloads, open it in Files, allow this source to install apps when prompted, and turn that permission off afterward. Keep the same signing key for updates. Uninstalling erases device-only books and edits. This debug APK is for testing.
 

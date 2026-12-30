@@ -14,6 +14,7 @@ it("restores only the active session offline and revokes signed-out tokens separ
     .mockResolvedValueOnce(Response.json({ account: { id: 1 } }))
     .mockRejectedValueOnce(new TypeError("offline"))
     .mockResolvedValueOnce(Response.json({ meta: { session_token: "second" } }))
+    .mockResolvedValueOnce(Response.json({}, { status: 503 }))
     .mockResolvedValueOnce(Response.json({}, { status: 401 }));
   vi.stubGlobal("fetch", fetch);
   const { api } = await import("./api");
@@ -28,6 +29,16 @@ it("restores only the active session offline and revokes signed-out tokens separ
   await restarted.usernameAuth("two", "pass", false);
   vi.stubGlobal("navigator", { onLine: true });
   await revokeSessions();
-  expect(fetch.mock.calls[4][1].headers["X-Session-Token"]).toBe("first");
+  await revokeSessions();
+  expect(fetch.mock.calls[5][1].headers["X-Session-Token"]).toBe("first");
   expect((await restore())?.token).toBe("second");
+});
+
+it("isolates equal numeric account IDs on different servers", async () => {
+  const scope = async (server: string) => {
+    vi.resetModules();
+    vi.stubEnv("VITE_APP_API_ORIGIN", server);
+    return (await import("./native")).scopeFor({ id: 1 });
+  };
+  expect(await scope("https://a.example")).not.toBe(await scope("https://b.example"));
 });

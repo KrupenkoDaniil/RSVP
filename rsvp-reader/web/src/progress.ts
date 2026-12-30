@@ -17,7 +17,7 @@ export class ProgressSync {
   private conflict?: SavedProgress;
   private closed = false;
 
-  constructor(owner: number, readonly id: string, private saved: SavedProgress,
+  constructor(owner: string, readonly id: string, private saved: SavedProgress,
     private onConflict: (progress: SavedProgress | undefined) => void) {
     this.key = `rsvp-pending:${owner}:${id}`;
     try {

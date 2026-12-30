@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { Account as AccountPage, ProfilePhoto } from "./Account";
 import { clearAnnotations } from "./annotations";
-import { listenAndroid, localOnly, packaged, revokeSessions } from "./native";
+import { listenAndroid, localOnly, packaged, revokeSessions, scopeFor } from "./native";
 import { api, bindAccount } from "./api";
 import type { Account, LibraryBook, SavedProgress } from "./api";
 import { errorMessage, SignIn } from "./Auth";
@@ -21,7 +21,6 @@ import { ReaderSession } from "./session";
 
 interface Opened { session: ReaderSession; scope: string; sample?: boolean; remoteId?: string }
 const sampleUrl = import.meta.env.BASE_URL + "books/the-measure-of-light.epub";
-const scopeFor = (account: Account | null) => String(account?.id ?? "guest");
 const browserPath = () => window.location.pathname + window.location.search;
 const bookPath = (sha256: string) => `/read/${sha256}`;
 const unsynced = { position: null, revision: 0, finished: false };
@@ -325,7 +324,10 @@ export default function App() {
     window.addEventListener("online", connectivity);
     window.addEventListener("offline", connectivity);
     const interval = window.setInterval(tick, 3000);
-    const uploadsInterval = window.setInterval(() => void flushUploads(), 30000);
+    const uploadsInterval = window.setInterval(() => {
+      void revokeSessions().catch(() => undefined);
+      void flushUploads();
+    }, 30000);
     return () => {
       window.removeEventListener("online", connectivity);
       window.removeEventListener("offline", connectivity);
@@ -337,7 +339,7 @@ export default function App() {
   function syncFor(id: string, saved: SavedProgress) {
     const previous = syncs.current.get(id);
     if (previous) { previous.refresh(saved); return previous; }
-    const sync = new ProgressSync(currentAccount.current!.id, id, saved, conflict => {
+    const sync = new ProgressSync(scopeFor(currentAccount.current), id, saved, conflict => {
       setConflicts(current => {
         const next = { ...current };
         if (conflict) next[id] = conflict;
@@ -366,6 +368,13 @@ export default function App() {
     const operation = ++openOperation.current;
     setBusy("Opening sample book…");
     try {
+      if (import.meta.env.MODE === "android-debug") {
+        const { harbor } = await import("./books/harbor");
+        const { book, initial } = await harbor();
+        if (operation !== openOperation.current) { book.dispose(); return; }
+        setCurrent({ session: new ReaderSession(book, latestPreferences.current, initial), scope, sample: true });
+        return;
+      }
       const response = await fetch(sampleUrl);
       if (!response.ok) throw new Error("The sample book is unavailable.");
       const book = await openBook(await response.blob(), "the-measure-of-light.epub");
@@ -381,7 +390,7 @@ export default function App() {
   async function flushUploads(attempted = new Set<string>()) {
     const owner = currentAccount.current?.id;
     if (!owner || !navigator.onLine || uploads.current.size) return;
-    const book = localRef.current.find(entry => entry.scope === String(owner) && !entry.remoteId &&
+    const book = localRef.current.find(entry => entry.scope === scopeFor(currentAccount.current) && !entry.remoteId &&
       !edits.current.has(entry.sha256) && !attempted.has(entry.sha256));
     if (!book) return;
     uploads.current.add(book.sha256);
@@ -536,10 +545,13 @@ export default function App() {
   async function signOut() {
     openedRef.current?.session.pause();
     if (!packaged) await Promise.all([...syncs.current.values()].map(sync => sync.flush()));
-    const downloads = packaged ? localRef.current.filter(book => book.remoteId) : [];
+    const outgoing = scopeFor(currentAccount.current);
     await api.signOut();
     sessionChanged(null);
-    await Promise.all(downloads.map(book => writeDeviceBook(book, true)));
+    if (packaged) {
+      const downloads = (await deviceBooks(outgoing)).filter(book => book.remoteId);
+      await Promise.all(downloads.map(book => writeDeviceBook(book, true)));
+    }
   }
 
   async function editBook(item: ShelfBook, title?: string) {

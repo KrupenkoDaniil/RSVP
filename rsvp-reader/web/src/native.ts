@@ -7,6 +7,10 @@ export const android = Capacitor.getPlatform() === "android";
 export const origin = import.meta.env.VITE_APP_API_ORIGIN || "";
 export const localOnly = android && !origin;
 export const packaged = android && Boolean(origin);
+export function scopeFor(account: Pick<Account, "id"> | null) {
+  if (!account) return "guest";
+  return packaged ? origin + ":" + account.id : String(account.id);
+}
 type Login = { token: string; account?: Account };
 const key = "session:" + origin;
 type State = { login: Login | null; revoked: string[] };
@@ -37,8 +41,18 @@ export function queueLogout(token: string) {
   return update(current => ({ login: null, revoked: [...current.revoked, token] }));
 }
 
+let revoking = false;
 export async function revokeSessions() {
-  if (!packaged || !navigator.onLine) return;
+  if (!packaged || !navigator.onLine || revoking || !state.revoked.length) return;
+  revoking = true;
+  try {
+    await sendRevocations();
+  } finally {
+    revoking = false;
+  }
+}
+
+async function sendRevocations() {
   for (const token of state.revoked) {
     const response = await fetch(origin + "/api/auth/app/v1/auth/session", {
       method: "DELETE", headers: { "X-Session-Token": token }, credentials: "omit", redirect: "error",
